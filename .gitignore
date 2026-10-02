@@ -1,0 +1,14 @@
+node_modules/
+.texsync-server/
+.texsync/
+tests/tmp_*
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.pdf

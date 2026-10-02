@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TeXSync — Collaborative Overleaf Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-root">
+    <!-- Top Overleaf Navigation Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="menu-btn" id="menu-btn" title="Menu Progetto">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+          Menu
+        </button>
+
+        <div class="brand">
+          <span class="brand-badge">TeXSync</span>
+        </div>
+
+        <div class="project-title-container">
+          <span class="project-name" id="project-title" contenteditable="true" title="Clicca per modificare la stanza">default-latex-project</span>
+          <span class="sync-badge" id="sync-indicator" title="Stato connessione Yjs">
+            <span class="dot"></span>
+            <span class="text">Connesso</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <!-- Main Document Selector (Explicitly choose entry file) -->
+        <div class="main-doc-picker" title="Documento principale (entry point) da compilare">
+          <span class="picker-icon">📄</span>
+          <select id="select-main-doc" title="Scegli quale file .tex compilare"></select>
+        </div>
+
+        <!-- Overleaf Style Recompile Button -->
+        <div class="recompile-group">
+          <button class="btn btn-recompile" id="btn-recompile" title="Ricompila LaTeX (Ctrl+Enter o Ctrl+S)">
+            <svg class="recompile-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+            <span id="recompile-label">Ricompila</span>
+          </button>
+          <div class="error-badge success" id="compile-error-badge" title="Stato compilazione">0</div>
+        </div>
+
+        <!-- Compiler Engine Picker in Topbar -->
+        <div class="compiler-picker" title="Compilatore LaTeX attivo">
+          <span class="compiler-icon">⚡</span>
+          <select id="select-topbar-compiler" title="Seleziona motore di compilazione">
+            <option value="latexmk">latexmk</option>
+            <option value="pdflatex">pdfLaTeX</option>
+            <option value="xelatex">XeLaTeX</option>
+          </select>
+        </div>
+
+        <label class="autocompile-toggle" title="Ricompila automaticamente quando salvi o modifichi">
+          <input type="checkbox" id="chk-autocompile">
+          <span class="slider"></span>
+          <span class="label">Auto</span>
+        </label>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Active Collaborators & Real-Time Presence Count -->
+        <div class="collaborator-presence" id="collaborator-presence">
+          <span class="presence-dot"></span>
+          <span class="presence-label" id="online-count-label">1 online (Tu)</span>
+          <div class="collaborator-avatars" id="collaborator-avatars">
+            <!-- Populated dynamically with exact connected humans -->
+          </div>
+        </div>
+
+        <!-- Git & GitHub Button -->
+        <button class="btn btn-secondary" id="btn-git" title="Sincronizzazione Git & GitHub (Push / Pull)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
+          GitHub
+        </button>
+
+        <!-- Shortcuts Help Button -->
+        <button class="btn btn-secondary" id="btn-shortcuts" title="Tutti gli shortcut da tastiera (F1 o Ctrl+?)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect><line x1="6" y1="8" x2="6" y2="8"></line><line x1="10" y1="8" x2="10" y2="8"></line><line x1="14" y1="8" x2="14" y2="8"></line><line x1="18" y1="8" x2="18" y2="8"></line><line x1="6" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="18" y2="12"></line><line x1="9" y1="16" x2="15" y2="16"></line></svg>
+          Scorciatoie
+        </button>
+
+        <!-- Share Button -->
+        <button class="btn btn-share" id="btn-share" title="Invita un amico">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+          Condividi
+        </button>
+
+        <!-- Direct Download PDF -->
+        <a class="btn btn-secondary" id="btn-download-pdf" href="#" download="document.pdf" title="Scarica il PDF compilato">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          PDF
+        </a>
+
+        <!-- Shutdown Server Button (Visible to Localhost only) -->
+        <button class="btn btn-shutdown" id="btn-shutdown" title="Spegni Server TeXSync e chiudi tutti i processi">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+          Spegni
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Workspace -->
+    <div class="workspace">
+      <!-- Left Sidebar: File Tree -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <span>FILE DEL PROGETTO</span>
+          <div class="sidebar-btn-group">
+            <button id="btn-new-file" title="Nuovo File (.tex, .bib)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+            </button>
+            <button id="btn-new-folder" title="Nuova Cartella (es. sections/, figures/)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><line x1="12" y1="11" x2="12" y2="17"></line><line x1="9" y1="14" x2="15" y2="14"></line></svg>
+            </button>
+            <button id="btn-upload-file" title="Carica Immagine o File (puoi anche incollare con Ctrl+V)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+            </button>
+            <button id="btn-download-zip" title="Scarica Progetto come ZIP">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <input type="file" id="hidden-file-input" style="display:none;" multiple>
+
+        <div class="file-tree" id="file-tree">
+          <!-- Files listed dynamically -->
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="local-disk-badge">
+            <span class="green-indicator"></span>
+            <span>Cartella Disco Locale Sincronizzata</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: Editor Section -->
+      <section class="editor-section" id="editor-section">
+        <!-- Quick LaTeX Formatting Toolbar -->
+        <div class="latex-toolbar">
+          <button class="tool-btn" data-action="bold" title="Grassetto (\textbf) [Ctrl+B]"><b>B</b></button>
+          <button class="tool-btn" data-action="italic" title="Corsivo (\textit) [Ctrl+I]"><i>I</i></button>
+          <button class="tool-btn" data-action="inline-math" title="Formula inline ($...$) [Ctrl+M]">$x$</button>
+          <button class="tool-btn" data-action="display-math" title="Formula display (\[ ... \]) [Ctrl+Shift+M]">\[ \]</button>
+          <button class="tool-btn" data-action="equation" title="Equazione numerata (\begin{equation}) [Ctrl+Shift+E]">∑ eq</button>
+          <button class="tool-btn" data-action="fraction" title="Frazione (\frac{a}{b}) [Ctrl+Shift+F]">a/b</button>
+          <button class="tool-btn" data-action="section" title="Nuova Sezione (\section) [Ctrl+Shift+S]">§ Sec</button>
+          <button class="tool-btn" data-action="itemize" title="Elenco puntato (\itemize) [Ctrl+Shift+U]">• List</button>
+          <button class="tool-btn" data-action="cite" title="Citazione (\cite) [Ctrl+Shift+K]">[cite]</button>
+          <button class="tool-btn" data-action="paste-img" id="btn-paste-image" title="Incolla o Inserisci Immagine (Ctrl+V)">📷 Immagine</button>
+          <span class="tool-sep"></span>
+          <button class="tool-btn active-toggle" id="btn-toggle-math" title="Attiva/Disattiva Anteprima KaTeX Formule">⚡ Preview Formula: ON</button>
+          <span class="tool-sep"></span>
+          <span class="active-filename" id="current-open-file">main.tex</span>
+        </div>
+
+        <!-- Monaco Editor Host -->
+        <div id="monaco-container">
+          <textarea id="fallback-editor" placeholder="Caricamento editor collaborativo..."></textarea>
+
+          <!-- Floating / Docked Live Formula Preview Card -->
+          <div class="math-preview-popup hidden" id="math-preview-popup">
+            <div class="math-popup-header">
+              <div class="math-popup-title">
+                <span class="math-badge">LaTeX Math</span>
+                <span class="math-type-label" id="math-type-label">inline $</span>
+              </div>
+              <div class="math-popup-ctrls">
+                <button class="math-close-btn" id="btn-close-math" title="Chiudi anteprima formula">✕</button>
+              </div>
+            </div>
+            <div class="math-popup-body" id="math-popup-body">
+              <!-- KaTeX rendered equation here -->
+            </div>
+            <div class="math-popup-source" id="math-popup-source"></div>
+          </div>
+        </div>
+
+        <!-- Statusbar -->
+        <footer class="editor-statusbar">
+          <div class="sb-item" id="sb-cursor">Ln 1, Col 1</div>
+          <div class="sb-item" id="sb-wordcount">0 parole</div>
+          <div class="sb-item" id="sb-charcount">0 caratteri</div>
+          <div class="sb-right">
+            <span class="sb-item">UTF-8</span>
+            <span class="sb-item">LaTeX</span>
+            <span class="sb-item highlight">CRDT (Yjs)</span>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Drag Resizer Handle -->
+      <div class="resizer-handle" id="resizer"></div>
+
+      <!-- Right Panel: Live PDF Viewer & Compiler Logs -->
+      <aside class="preview-panel" id="preview-panel">
+        <div class="preview-navbar">
+          <div class="preview-tabs">
+            <button class="p-tab active" data-view="pdf-view" id="tab-pdf" title="Anteprima PDF (metà pagina)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+              <span>Anteprima PDF</span>
+            </button>
+            <button class="p-tab" data-view="logs-view" id="tab-logs" title="Terminale di output del compilatore (Ctrl+\)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              <span>Terminale Output</span>
+              <span class="tab-badge" id="logs-badge">0</span>
+            </button>
+          </div>
+
+          <div class="pdf-dest-badge" id="pdf-dest-badge" title="Cartella di destinazione del PDF compilato">
+            <span class="pdf-dest-icon">📁</span>
+            <span class="pdf-dest-path" id="pdf-dest-path">PDF nella cartella del file</span>
+          </div>
+
+          <div class="pdf-controls" id="pdf-controls">
+            <button class="control-btn" id="btn-zoom-out" title="Riduci">-</button>
+            <span class="zoom-level" id="zoom-label">100%</span>
+            <button class="control-btn" id="btn-zoom-in" title="Ingrandisci">+</button>
+            <button class="control-btn" id="btn-refresh-pdf" title="Ricarica PDF">⟳</button>
+          </div>
+        </div>
+
+        <!-- View 1: Live PDF Embed with Canvas & SyncTeX Support -->
+        <div class="preview-content" id="pdf-view">
+          <div class="pdf-container" id="pdf-container"></div>
+          <iframe id="pdf-frame" class="hidden" src="about:blank" frameborder="0"></iframe>
+          <div class="empty-pdf-state" id="empty-pdf-state">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+            <h3>Nessun PDF ancora generato</h3>
+            <p>Clicca sul pulsante verde <strong>Ricompila</strong> in alto o premi <code>Ctrl + Enter</code>.</p>
+          </div>
+        </div>
+
+        <!-- View 2: Detailed Compiler Logs and Interactive Terminal Output -->
+        <div class="preview-content hidden" id="logs-view">
+          <div class="terminal-bar">
+            <div class="terminal-bar-left">
+              <span class="terminal-dot green"></span>
+              <span class="terminal-title">>_ TERMINALE DI COMPILAZIONE</span>
+              <span class="terminal-status-tag" id="terminal-status-badge">Pronto</span>
+            </div>
+            <div class="terminal-bar-actions">
+              <button class="terminal-action-btn" id="btn-copy-terminal" title="Copia output terminale">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                Copia
+              </button>
+              <button class="terminal-action-btn" id="btn-clear-terminal" title="Pulisci terminale">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                Pulisci
+              </button>
+            </div>
+          </div>
+          <div class="errors-list" id="errors-list">
+            <!-- Populated with clickable error cards -->
+          </div>
+          <div class="raw-logs-box">
+            <div class="logs-header">
+              <span>Output Console (latexmk / compiler output)</span>
+            </div>
+            <pre id="raw-log-content">Nessun log disponibile. Premi "Ricompila" per avviare il compilatore LaTeX.</pre>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Overleaf Slide-over Settings Drawer -->
+  <div class="drawer-overlay hidden" id="drawer-overlay"></div>
+  <aside class="menu-drawer hidden" id="menu-drawer">
+    <div class="drawer-header">
+      <div class="drawer-header-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        <h3>Menu & Impostazioni</h3>
+      </div>
+      <button class="close-drawer-btn" id="btn-close-drawer" title="Chiudi menu">✕</button>
+    </div>
+    
+    <div class="drawer-body">
+      <!-- Section: Compiler Settings -->
+      <div class="drawer-group">
+        <h4 class="drawer-group-title">IMPOSTAZIONI DI COMPILAZIONE</h4>
+        
+        <div class="drawer-field">
+          <label for="drawer-main-file">
+            <strong>Documento Principale (File da compilare):</strong>
+          </label>
+          <p class="drawer-hint">Scegli quale file .tex contiene <code>\documentclass</code> ed è la radice del documento. Il PDF verrà creato nella stessa cartella di questo file.</p>
+          <select id="drawer-main-file" class="drawer-select"></select>
+        </div>
+
+        <div class="drawer-field">
+          <label for="drawer-compiler-engine">
+            <strong>Compilatore LaTeX:</strong>
+          </label>
+          <div class="custom-select-wrapper">
+            <select id="drawer-compiler-engine" class="drawer-select compiler-select-styled">
+              <option value="latexmk" selected>⚡ latexmk (Raccomandato — bib, citazioni e rif automatici)</option>
+              <option value="pdflatex">📄 pdfLaTeX (Veloce per documenti standard)</option>
+              <option value="xelatex">🌐 XeLaTeX (Supporto Unicode e font moderni)</option>
+            </select>
+            <span class="custom-select-caret">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </div>
+        </div>
+
+        <div class="drawer-field">
+          <label class="drawer-checkbox-label">
+            <input type="checkbox" id="drawer-chk-autocompile">
+            <span>Compilazione automatica durante la digitazione</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Section: Project Info -->
+      <div class="drawer-group">
+        <h4 class="drawer-group-title">INFORMAZIONI PROGETTO</h4>
+        <div class="drawer-info-list">
+          <div class="drawer-info-item">
+            <span class="info-label">Stanza Yjs:</span>
+            <span class="info-val" id="drawer-room-name">default</span>
+          </div>
+          <div class="drawer-info-item">
+            <span class="info-label">File totali:</span>
+            <span class="info-val" id="drawer-file-count">0 file</span>
+          </div>
+          <div class="drawer-info-item">
+            <span class="info-label">Sincronizzazione:</span>
+            <span class="info-val text-success">Locale Bidirezionale (P2P)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Quick Actions -->
+      <div class="drawer-group">
+        <h4 class="drawer-group-title">DOWNLOAD & AZIONI</h4>
+        <div class="drawer-btn-stack">
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-pdf">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Scarica PDF Compilato
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-zip">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
+            Scarica Tutto come ZIP
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-clean" style="color:#f87171;border-color:rgba(239,68,68,0.3);">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            Pulisci Cache & File Ausiliari
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Share Modal Dialog -->
+  <div class="modal-overlay hidden" id="share-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Condividi Progetto con il tuo Amico</h3>
+        <button class="close-modal-btn" id="btn-close-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Invia questo link al tuo amico per collaborare in tempo reale:</p>
+        
+        <div class="share-field">
+          <label>🌐 Link Rete Sicura (Tailscale / VPN):</label>
+          <div class="input-copy-group">
+            <input type="text" id="share-tailscale-link" readonly value="Rilevamento in corso...">
+            <button class="btn btn-primary" id="btn-copy-tailscale">Copia</button>
+          </div>
+        </div>
+
+        <div class="share-field">
+          <label>💻 Link Rete Locale (Stesso Wi-Fi):</label>
+          <div class="input-copy-group">
+            <input type="text" id="share-lan-link" readonly value="Rilevamento in corso...">
+            <button class="btn btn-secondary" id="btn-copy-lan">Copia</button>
+          </div>
+        </div>
+
+        <div class="share-tip">
+          <strong>🚀 Sincronizzazione su Disco per l'Amico:</strong><br>
+          Il tuo amico può modificare sia direttamente dal browser con questo link, sia sincronizzare i file sul suo disco per VS Code eseguendo:
+          <pre id="share-cli-cmd">texsync-daemon --server ws://... --room ...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Git / GitHub Modal Dialog -->
+  <div class="modal-overlay hidden" id="git-modal">
+    <div class="modal-card git-modal-card">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
+          <h3>Gestione Git & GitHub</h3>
+        </div>
+        <button class="close-modal-btn" id="btn-close-git">✕</button>
+      </div>
+      <div class="modal-body git-modal-body">
+        <div class="git-status-summary">
+          <div class="git-info-row">
+            <span class="git-label">Branch attuale:</span>
+            <span class="git-branch-badge" id="git-branch-label">main</span>
+          </div>
+          <div class="git-info-row">
+            <span class="git-label">Remote GitHub:</span>
+            <span class="git-remote-badge" id="git-remote-label">Rilevamento...</span>
+          </div>
+        </div>
+
+        <!-- Git Remote URL Configuration -->
+        <div class="git-remote-box">
+          <label for="git-remote-input" class="git-commit-label">Collega Repository GitHub (URL):</label>
+          <div class="git-remote-input-row">
+            <input type="text" id="git-remote-input" placeholder="https://github.com/tuo-username/tuo-repo.git">
+            <button class="btn btn-secondary" id="btn-git-save-remote">Salva Remote</button>
+          </div>
+        </div>
+
+        <div class="git-actions-grid">
+          <button class="btn btn-secondary git-btn" id="btn-git-pull">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+            Git Pull (Scarica)
+          </button>
+          <button class="btn btn-primary git-btn" id="btn-git-push">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            Git Push (Invia)
+          </button>
+        </div>
+
+        <div class="git-commit-box">
+          <label for="git-commit-msg" class="git-commit-label">Messaggio di Commit:</label>
+          <div class="git-commit-input-row">
+            <input type="text" id="git-commit-msg" placeholder="Descrivi le modifiche (es. Aggiornata introduzione)">
+            <button class="btn btn-primary" id="btn-git-commit-push">Commit & Push</button>
+          </div>
+        </div>
+
+        <div class="git-files-container">
+          <div class="git-files-header">
+            <span>File modificati o non tracciati</span>
+            <span class="git-files-count" id="git-files-count">0 file</span>
+          </div>
+          <div class="git-files-list" id="git-files-list">
+            <div class="git-clean-msg">Nessuna modifica non salvata. Repository pulito.</div>
+          </div>
+        </div>
+
+        <div class="git-log-console">
+          <div class="git-console-header">Output Console Git</div>
+          <pre id="git-console-output">Pronto.</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal Dialog -->
+  <div class="modal-overlay hidden" id="shortcuts-modal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:20px;">⌨️</span>
+          <h3>Tutti gli Shortcut & Funzionalità Rapide</h3>
+        </div>
+        <button class="close-modal-btn" id="btn-close-shortcuts">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <!-- Col 1: Compilazione & Progetto -->
+          <div class="shortcut-category">
+            <h4>🚀 Compilazione & File</h4>
+            <div class="shortcut-item">
+              <span class="sc-desc">Ricompila documento</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Salva & Ricompila rapido</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Toggle log compilatore / PDF</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Toggle barra laterale file</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>\</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Mostra questa finestra scorciatoie</span>
+              <span class="sc-keys"><kbd>F1</kbd> o <kbd>Ctrl</kbd> + <kbd>?</kbd></span>
+            </div>
+          </div>
+
+          <!-- Col 2: Formule & Matematica -->
+          <div class="shortcut-category">
+            <h4>∑ Formule Matematiche & KaTeX</h4>
+            <div class="shortcut-item">
+              <span class="sc-desc">Formula inline <code>$x$</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>M</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Display math <code>\[...\]</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Equazione numerata <code>\begin{equation}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Frazione <code>\frac{a}{b}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Anteprima KaTeX live automatica</span>
+              <span class="sc-note">Mostra la resa matematica in tempo reale mentre digiti o muovi il cursore</span>
+            </div>
+          </div>
+
+          <!-- Col 3: Formattazione & Struttura -->
+          <div class="shortcut-category">
+            <h4>✍️ Formattazione Testo LaTeX</h4>
+            <div class="shortcut-item">
+              <span class="sc-desc">Grassetto <code>\textbf{...}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>B</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Corsivo <code>\textit{...}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>I</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Nuova sezione <code>\section{...}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Elenco puntato <code>\itemize</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Elenco numerato <code>\enumerate</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Citazione bibliografica <code>\cite{...}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Riferimento incrociato <code>\ref{...}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Commenta / scommenta riga</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>/</kbd></span>
+            </div>
+          </div>
+
+          <!-- Col 4: Immagini & Clipboard -->
+          <div class="shortcut-category">
+            <h4>🖼️ Immagini & Clipboard</h4>
+            <div class="shortcut-item">
+              <span class="sc-desc">Incolla foto / screenshot dagli appunti</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>V</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Drag & Drop file immagini</span>
+              <span class="sc-note">Trascina PNG/JPG direttamente nell'editor</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Snippet figura <code>\begin{figure}</code></span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Trova / Sostituisci nel file</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>H</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Command Palette di Monaco</span>
+              <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- KaTeX, PDF.js and External Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <script src="vendor/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+  <!-- Application Core -->
+  <script type="module" src="app.js?v=7"></script>
+</body>
+</html>

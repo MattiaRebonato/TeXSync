@@ -1,0 +1,44 @@
+{
+  "name": "overleaf-simulator",
+  "version": "1.0.0",
+  "description": "Collaborative LaTeX editor & local disk CRDT synchronizer (Overleaf alternative)",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "texsync": "./bin/texsync.js",
+    "texsync-server": "./src/server.js",
+    "texsync-daemon": "./src/daemon.js"
+  },
+  "scripts": {
+    "start": "node bin/texsync.js",
+    "start:server": "node src/server.js",
+    "start:daemon": "node src/daemon.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "latex",
+    "overleaf",
+    "crdt",
+    "yjs",
+    "collaboration",
+    "sync",
+    "latexmk"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "chokidar": "^4.0.3",
+    "commander": "^13.1.0",
+    "cors": "^2.8.6",
+    "diff-match-patch": "^1.0.5",
+    "express": "^5.2.1",
+    "ignore": "^7.0.12",
+    "ws": "^8.22.0",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.0"
+  }
+}

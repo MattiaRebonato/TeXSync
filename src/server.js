@@ -1,0 +1,621 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import cors from 'cors';
+import { WebSocketServer } from 'ws';
+import * as Y from 'yjs';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import { Awareness } from 'y-protocols/awareness';
+import { DEFAULT_PORT, DEFAULT_HOST } from './constants.js';
+import { setupConnection, handleMessage } from './protocol.js';
+import { LaTeXCompiler } from './compiler.js';
+import { getNetworkInfo } from './networkUtils.js';
+import { GitSync } from './gitSync.js';
+
+const compiler = new LaTeXCompiler();
+
+// Room management
+class Room {
+  constructor(name, dataDir) {
+    this.name = name;
+    this.dataDir = dataDir;
+    this.filePath = path.join(dataDir, `${name}.yjs`);
+    this.doc = new Y.Doc();
+    this.awareness = new Awareness(this.doc);
+    this.clients = new Set();
+    this.saveTimeout = null;
+    this.projectDir = null; // optional bound physical directory
+    this.lastCompileResult = null;
+
+    // Load existing document state from disk if exists
+    this.loadFromDisk();
+
+    // Debounce save state on document updates
+    this.doc.on('update', () => {
+      if (this.saveTimeout) clearTimeout(this.saveTimeout);
+      this.saveTimeout = setTimeout(() => this.saveToDisk(), 1000);
+    });
+  }
+
+  loadFromDisk() {
+    if (fs.existsSync(this.filePath)) {
+      try {
+        const update = fs.readFileSync(this.filePath);
+        Y.applyUpdate(this.doc, update);
+        console.log(`[Server] Restored room '${this.name}' from storage (${update.length} bytes).`);
+      } catch (err) {
+        console.warn(`[Server] Failed to load saved state for room '${this.name}':`, err.message);
+      }
+    }
+  }
+
+  saveToDisk() {
+    try {
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
+      }
+      const state = Y.encodeStateAsUpdate(this.doc);
+      fs.writeFileSync(this.filePath, Buffer.from(state));
+    } catch (err) {
+      console.error(`[Server] Error saving room state to disk:`, err.message);
+    }
+  }
+
+  addClient(ws) {
+    this.clients.add(ws);
+    const controlledIds = new Set();
+
+    const awarenessTracker = ({ added, updated }, origin) => {
+      if (origin === ws) {
+        for (const id of added.concat(updated)) {
+          controlledIds.add(id);
+        }
+      }
+    };
+    if (this.awareness) {
+      this.awareness.on('update', awarenessTracker);
+    }
+
+    const cleanup = setupConnection(ws, this.doc, this.awareness);
+
+    ws.on('message', (message) => {
+      handleMessage(ws, this.doc, this.awareness, message);
+    });
+
+    ws.on('close', () => {
+      this.clients.delete(ws);
+      if (this.awareness) {
+        this.awareness.off('update', awarenessTracker);
+        if (controlledIds.size > 0) {
+          awarenessProtocol.removeAwarenessStates(this.awareness, Array.from(controlledIds), null);
+        }
+      }
+      cleanup();
+    });
+  }
+}
+
+import os from 'node:os';
+
+// Server factory / runner
+export function createServer(options = {}) {
+  const port = options.port || Number(process.env.PORT) || DEFAULT_PORT;
+  const host = options.host || process.env.HOST || DEFAULT_HOST;
+  const dataDir = path.resolve(options.dataDir || path.join(os.homedir(), '.texsync-server'));
+
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: '50mb' }));
+
+  // Serve Overleaf simulator web UI with cache busting headers
+  const publicDir = path.resolve(import.meta.dirname, '../public');
+  if (fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html') || filePath.endsWith('.js') || filePath.endsWith('.css')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      }
+    }));
+  }
+
+  const rooms = new Map();
+
+  function getOrCreateRoom(roomName) {
+    const cleanName = encodeURIComponent(roomName || 'default');
+    if (!rooms.has(cleanName)) {
+      rooms.set(cleanName, new Room(cleanName, dataDir));
+    }
+    return rooms.get(cleanName);
+  }
+
+  // Bind a physical directory to a room (used when running all-in-one or daemon)
+  app.post('/api/link-dir', (req, res) => {
+    const { roomName, projectDir } = req.body;
+    if (roomName && projectDir) {
+      const room = getOrCreateRoom(roomName);
+      room.projectDir = path.resolve(projectDir);
+      console.log(`[Server] Room '${roomName}' linked to physical directory: ${room.projectDir}`);
+      return res.json({ success: true, projectDir: room.projectDir });
+    }
+    res.status(400).json({ error: 'roomName and projectDir are required' });
+  });
+
+  // Trigger LaTeX compilation
+  app.post('/api/compile/:roomName', async (req, res) => {
+    const roomName = req.params.roomName;
+    const room = getOrCreateRoom(roomName);
+
+    let compileDir = room.projectDir;
+
+    // If no physical directory bound to server, create workspace folder
+    if (!compileDir || !fs.existsSync(compileDir)) {
+      compileDir = path.join(dataDir, `workspace_${room.name}`);
+      if (!fs.existsSync(compileDir)) {
+        fs.mkdirSync(compileDir, { recursive: true });
+      }
+    }
+
+    // Ensure all Yjs documents and assets are synced to compileDir before running compiler
+    try {
+      const filesMap = room.doc.getMap('files');
+      for (const [relPath, meta] of filesMap.entries()) {
+        if (!relPath || relPath.endsWith('/.gitkeep')) continue;
+        const dest = path.join(compileDir, relPath);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+
+        if (meta.type === 'text') {
+          const yText = room.doc.getText(`file:${relPath}`);
+          const currentContent = yText.toString();
+          if (!fs.existsSync(dest) || fs.readFileSync(dest, 'utf8') !== currentContent) {
+            fs.writeFileSync(dest, currentContent, 'utf8');
+          }
+        } else if (meta.data) {
+          if (!fs.existsSync(dest)) {
+            fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
+          }
+        }
+      }
+    } catch (syncErr) {
+      console.warn('[Server] Notice syncing Yjs files to disk before compile:', syncErr.message);
+    }
+
+    try {
+      const mainFile = req.body?.mainFile || room.mainFile || null;
+      const engine = req.body?.engine || room.compilerEngine || 'latexmk';
+
+      if (mainFile) room.mainFile = mainFile;
+      if (engine) room.compilerEngine = engine;
+
+      const result = await compiler.compile(compileDir, mainFile, engine);
+      room.lastCompileResult = result;
+
+      res.json({
+        success: result.success,
+        compiledFile: result.compiledFile,
+        pdfLocation: result.pdfRelativePath,
+        durationMs: result.durationMs,
+        errors: result.errors,
+        warnings: result.warnings,
+        logs: result.logs,
+        pdfUrl: result.success ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+      });
+    } catch (err) {
+      res.status(500).json({
+        success: false,
+        errors: [{ line: 1, message: err.message, file: 'main.tex' }],
+        warnings: [],
+        logs: err.stack || err.message,
+        pdfUrl: null
+      });
+    }
+  });
+
+  // Clean auxiliary build files
+  app.post('/api/clean/:roomName', (req, res) => {
+    const room = getOrCreateRoom(req.params.roomName);
+    const compileDir = room.projectDir || path.join(dataDir, `workspace_${room.name}`);
+    if (compileDir && fs.existsSync(compileDir)) {
+      compiler.cleanAuxFiles(compileDir);
+      return res.json({ success: true, message: 'File ausiliari e cartella build eliminati.' });
+    }
+    res.json({ success: false, message: 'Cartella di compilazione non trovata.' });
+  });
+
+  // Serve the compiled PDF
+  app.get('/api/pdf/:roomName', (req, res) => {
+    const room = getOrCreateRoom(req.params.roomName);
+    const compileDir = room.projectDir || path.join(dataDir, `workspace_${room.name}`);
+
+    const targetFile = room.lastCompileResult?.compiledFile || room.mainFile || 'main.tex';
+    const pdfBase = path.basename(targetFile).replace(/\.tex$/i, '.pdf');
+    const targetDir = path.dirname(targetFile);
+
+    // Look in the exact directory where the .tex file is located first
+    let targetPdf = null;
+    if (room.lastCompileResult?.pdfPath && fs.existsSync(room.lastCompileResult.pdfPath)) {
+      targetPdf = room.lastCompileResult.pdfPath;
+    } else {
+      const fileDirPdf = path.join(compileDir, targetDir, pdfBase);
+      const rootPdf = path.join(compileDir, pdfBase);
+      const buildPdf = path.join(compileDir, 'build', pdfBase);
+
+      if (fs.existsSync(fileDirPdf)) {
+        targetPdf = fileDirPdf;
+      } else if (fs.existsSync(rootPdf)) {
+        targetPdf = rootPdf;
+      } else if (fs.existsSync(buildPdf)) {
+        targetPdf = buildPdf;
+      } else if (fs.existsSync(path.join(compileDir, 'build'))) {
+        try {
+          const buildPdfs = fs.readdirSync(path.join(compileDir, 'build')).filter(f => f.endsWith('.pdf'));
+          if (buildPdfs.length > 0) {
+            targetPdf = path.join(compileDir, 'build', buildPdfs[0]);
+          }
+        } catch {}
+      }
+    }
+
+    if (targetPdf && fs.existsSync(targetPdf)) {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${pdfBase}"`);
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      fs.createReadStream(targetPdf).pipe(res);
+    } else {
+      res.status(404).json({ error: 'PDF non ancora compilato. Premi su Compila.' });
+    }
+  });
+
+  // Network and Tailscale discovery
+  app.get('/api/network-info', (req, res) => {
+    res.json(getNetworkInfo(port));
+  });
+
+  // File upload directly into the room (supports pasted images and file drops)
+  app.post('/api/upload/:roomName', (req, res) => {
+    const room = getOrCreateRoom(req.params.roomName);
+    const { filename, base64, isText, content } = req.body;
+    if (!filename) return res.status(400).json({ error: 'Filename is required' });
+
+    const cleanPath = filename.replace(/^\/+/, '');
+    const filesMap = room.doc.getMap('files');
+
+    room.doc.transact(() => {
+      if (isText) {
+        filesMap.set(cleanPath, {
+          path: cleanPath,
+          type: 'text',
+          size: (content || '').length,
+          updated: Date.now()
+        });
+        const yText = room.doc.getText(`file:${cleanPath}`);
+        yText.delete(0, yText.length);
+        yText.insert(0, content || '');
+      } else {
+        const buffer = Buffer.from(base64 || '', 'base64');
+        filesMap.set(cleanPath, {
+          path: cleanPath,
+          type: 'binary',
+          size: buffer.length,
+          updated: Date.now(),
+          data: base64
+        });
+      }
+    }, 'web-upload');
+
+    // Immediately persist to physical projectDir and workspace folder
+    const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+    for (const tDir of targetDirs) {
+      try {
+        const targetPath = path.join(tDir, cleanPath);
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        if (isText) {
+          fs.writeFileSync(targetPath, content || '', 'utf8');
+        } else if (base64) {
+          fs.writeFileSync(targetPath, Buffer.from(base64, 'base64'));
+        }
+      } catch (err) {
+        console.warn(`[Server] Could not write uploaded file to ${tDir}:`, err.message);
+      }
+    }
+
+    res.json({ success: true, path: cleanPath });
+  });
+
+  // API Endpoints
+  app.get('/api/status', (req, res) => {
+    const roomsInfo = [];
+    for (const [name, room] of rooms.entries()) {
+      roomsInfo.push({
+        room: name,
+        activeClients: room.clients.size,
+        filesCount: room.doc.getMap('files').size,
+        hasPdf: !!(room.lastCompileResult?.pdfPath && fs.existsSync(room.lastCompileResult.pdfPath))
+      });
+    }
+    res.json({
+      status: 'ok',
+      uptime: process.uptime(),
+      rooms: roomsInfo
+    });
+  });
+
+  app.get('/api/room/:roomName/files', (req, res) => {
+    const room = getOrCreateRoom(req.params.roomName);
+    const filesMap = room.doc.getMap('files');
+    const result = [];
+    for (const [filePath, metadata] of filesMap.entries()) {
+      result.push({
+        path: filePath,
+        type: metadata.type,
+        size: metadata.size,
+        updated: metadata.updated
+      });
+    }
+    res.json({ room: room.name, files: result });
+  });
+
+  // Git / GitHub Integration
+  app.get('/api/git/status/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      const status = await git.getStatus();
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/git/pull/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      const result = await git.pull();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/git/push/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      const result = await git.push();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  // Clean auxiliary files & compiler build directory
+  app.post('/api/clean-cache/:roomName', (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve(dataDir, `workspace_${room.name}`);
+      const buildDir = path.join(targetDir, 'build');
+      if (fs.existsSync(buildDir)) {
+        fs.rmSync(buildDir, { recursive: true, force: true });
+      }
+      const junkExts = ['.aux', '.log', '.out', '.fls', '.fdb_latexmk', '.synctex.gz', '.synctex', '.bbl', '.blg', '.toc', '.nav', '.snm'];
+      try {
+        const files = fs.readdirSync(targetDir);
+        for (const f of files) {
+          const ext = path.extname(f).toLowerCase();
+          if (junkExts.includes(ext)) {
+            fs.unlinkSync(path.join(targetDir, f));
+          }
+        }
+      } catch {}
+      res.json({ success: true, message: 'Cartella build e file ausiliari puliti con successo.' });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/git/commit-push/:roomName', async (req, res) => {
+    try {
+      const { message } = req.body || {};
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      const result = await git.commitAndPush(message);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/git/set-remote/:roomName', async (req, res) => {
+    try {
+      const { remoteUrl } = req.body || {};
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      const result = await git.setRemote(remoteUrl);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  app.post('/api/git/init/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const targetDir = room.projectDir || path.resolve('.');
+      const git = new GitSync(targetDir);
+      await git.initRepoIfMissing();
+      const status = await git.getStatus();
+      res.json({ success: true, status });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  });
+
+  // SyncTeX Backward Search (PDF Coordinates -> Source LaTeX File & Line)
+  app.post('/api/synctex/backward/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const { page, x, y } = req.body || {};
+      const targetDir = room.projectDir || path.resolve(dataDir, `workspace_${room.name}`);
+
+      // Locate PDF file
+      let pdfPath = room.lastCompileResult?.pdfPath;
+      if (!pdfPath || !fs.existsSync(pdfPath)) {
+        const buildDir = path.join(targetDir, 'build');
+        if (fs.existsSync(buildDir)) {
+          const files = fs.readdirSync(buildDir).filter(f => f.endsWith('.pdf'));
+          if (files.length > 0) pdfPath = path.join(buildDir, files[0]);
+        }
+      }
+
+      if (!pdfPath || !fs.existsSync(pdfPath)) {
+        return res.status(404).json({ success: false, message: 'PDF non trovato. Compila prima il progetto.' });
+      }
+
+      const buildDir = path.dirname(pdfPath);
+      const pageNum = Math.max(1, parseInt(page, 10) || 1);
+      const synctexArg = `${pageNum}:${Math.round(x)}:${Math.round(y)}:${pdfPath}`;
+
+      const { execFile } = await import('node:child_process');
+      execFile('synctex', ['edit', '-o', synctexArg, '-d', buildDir], { cwd: targetDir }, (err, stdout, stderr) => {
+        const output = stdout || stderr || '';
+        const inputMatch = output.match(/Input:(.+)/i);
+        const lineMatch = output.match(/Line:(\d+)/i);
+        const columnMatch = output.match(/Column:(-?\d+)/i);
+
+        if (!inputMatch || !lineMatch) {
+          return res.json({ success: false, message: 'Nessun punto di sincronizzazione trovato per questa posizione.' });
+        }
+
+        let rawFile = inputMatch[1].trim().replace(/\\/g, '/');
+        const normalizedTarget = path.resolve(targetDir).replace(/\\/g, '/');
+        let relFile = rawFile;
+        if (rawFile.toLowerCase().startsWith(normalizedTarget.toLowerCase())) {
+          relFile = rawFile.slice(normalizedTarget.length);
+        }
+        relFile = relFile.replace(/^\/+/, '').replace(/^\.\//, '');
+
+        res.json({
+          success: true,
+          file: relFile,
+          line: parseInt(lineMatch[1], 10),
+          column: columnMatch ? Math.max(1, parseInt(columnMatch[1], 10)) : 1
+        });
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, message: 'Errore SyncTeX: ' + err.message });
+    }
+  });
+
+  // Host-only Server Shutdown
+  app.post('/api/shutdown', (req, res) => {
+    const remote = req.socket.remoteAddress || '';
+    const isLocalhost =
+      remote.includes('127.0.0.1') ||
+      remote.includes('::1') ||
+      req.hostname === 'localhost';
+
+    if (!isLocalhost) {
+      return res.status(403).json({ error: 'Solo l\'host locale può spegnere il server TeXSync.' });
+    }
+
+    res.json({ success: true, message: 'Server TeXSync in fase di arresto. Chiusura in corso...' });
+
+    console.log('\n======================================================');
+    console.log('🛑 Ricevuta richiesta di spegnimento dall\'host locale.');
+    console.log('Chiusura di tutte le connessioni e terminazione dei processi...');
+    console.log('======================================================\n');
+
+    setTimeout(() => {
+      for (const r of rooms.values()) {
+        try {
+          r.saveToDisk();
+          for (const c of r.clients) c.close();
+        } catch {}
+      }
+      wss.close();
+      server.close(() => {
+        console.log('[Server] TeXSync server terminato con successo.');
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(0), 1000);
+    }, 500);
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 200 * 1024 * 1024 });
+
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
+    const parts = pathname.split('/').filter(Boolean);
+    const roomName = parts.length > 0 ? parts[parts.length - 1] : 'default';
+
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      const room = getOrCreateRoom(roomName);
+      room.addClient(ws);
+      console.log(`[Server] Peer connected to room: '${roomName}' (Total in room: ${room.clients.size})`);
+    });
+  });
+
+  return {
+    server,
+    app,
+    rooms,
+    getOrCreateRoom,
+    start: () => {
+      return new Promise((resolve) => {
+        server.listen(port, host, () => {
+          const net = getNetworkInfo(port);
+          console.log(`\n======================================================`);
+          console.log(`🚀 TeXSync Central Relay & Compiler Server is active!`);
+          console.log(`💻 Local Web UI:       ${net.localUrl}`);
+          if (net.tailscaleUrl) {
+            console.log(`🔗 Tailscale Share:    ${net.tailscaleUrl}`);
+          }
+          if (net.lanUrl) {
+            console.log(`🌐 Local LAN Share:    ${net.lanUrl}`);
+          }
+          console.log(`📂 Persistent Storage: ${dataDir}`);
+          console.log(`======================================================\n`);
+          resolve(server);
+        });
+      });
+    },
+    close: () => {
+      return new Promise((resolve) => {
+        for (const room of rooms.values()) {
+          room.saveToDisk();
+          for (const client of room.clients) client.close();
+        }
+        wss.close(() => {
+          server.close(() => resolve());
+        });
+      });
+    }
+  };
+}
+
+// Direct execution via CLI
+if (process.argv[1] && (process.argv[1].endsWith('server.js') || process.argv[1].includes('texsync-server'))) {
+  const instance = createServer();
+  instance.start();
+
+  const shutdown = async () => {
+    console.log('\n[Server] Shutting down gracefully...');
+    await instance.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
