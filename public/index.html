@@ -35,9 +35,15 @@
 
       <div class="topbar-center">
         <!-- Main Document Selector (Explicitly choose entry file) -->
-        <div class="main-doc-picker" title="Documento principale (entry point) da compilare">
-          <span class="picker-icon">📄</span>
-          <select id="select-main-doc" title="Scegli quale file .tex compilare"></select>
+        <div class="topbar-select-card main-doc-picker" title="Documento principale (entry point) da compilare">
+          <span class="select-chip-badge doc-badge">FILE</span>
+          <span class="picker-icon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="12" y1="13" x2="12" y2="17"></line></svg>
+          </span>
+          <select id="select-main-doc" class="styled-topbar-select" title="Scegli quale file .tex compilare"></select>
+          <span class="select-chevron-icon">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </span>
         </div>
 
         <!-- Overleaf Style Recompile Button -->
@@ -50,13 +56,19 @@
         </div>
 
         <!-- Compiler Engine Picker in Topbar -->
-        <div class="compiler-picker" title="Compilatore LaTeX attivo">
-          <span class="compiler-icon">⚡</span>
-          <select id="select-topbar-compiler" title="Seleziona motore di compilazione">
-            <option value="latexmk">latexmk</option>
-            <option value="pdflatex">pdfLaTeX</option>
-            <option value="xelatex">XeLaTeX</option>
+        <div class="topbar-select-card compiler-picker" title="Compilatore LaTeX attivo">
+          <span class="select-chip-badge compiler-badge">ENGINE</span>
+          <span class="compiler-icon">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          </span>
+          <select id="select-topbar-compiler" class="styled-topbar-select" title="Seleziona motore di compilazione">
+            <option value="latexmk">⚡ latexmk (veloce & auto)</option>
+            <option value="pdflatex">📄 pdfLaTeX (standard)</option>
+            <option value="xelatex">🌐 XeLaTeX (font moderni)</option>
           </select>
+          <span class="select-chevron-icon">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </span>
         </div>
 
         <label class="autocompile-toggle" title="Ricompila automaticamente quando salvi o modifichi">
@@ -110,10 +122,18 @@
 
     <!-- Main Content Workspace -->
     <div class="workspace">
+      <!-- Floating Sidebar Re-open Tab (Visible when collapsed) -->
+      <button class="expand-sidebar-tab hidden" id="btn-expand-sidebar" title="Riapri l'albero dei file (Ctrl+\)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        <span>File</span>
+      </button>
+
       <!-- Left Sidebar: File Tree -->
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-          <span>FILE DEL PROGETTO</span>
+          <div class="sidebar-title-area">
+            <span>FILE DEL PROGETTO</span>
+          </div>
           <div class="sidebar-btn-group">
             <button id="btn-new-file" title="Nuovo File (.tex, .bib)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
@@ -126,6 +146,12 @@
             </button>
             <button id="btn-download-zip" title="Scarica Progetto come ZIP">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
+            </button>
+            <button id="btn-collapse-all-folders" title="Comprimi tutte le cartelle aperte nell'albero">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="14" y2="12"></line><line x1="4" y1="18" x2="8" y2="18"></line></svg>
+            </button>
+            <button id="btn-collapse-sidebar" class="sidebar-collapse-btn" title="Comprimi / Chiudi albero dei file (Ctrl+\)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
             </button>
           </div>
         </div>
@@ -160,6 +186,9 @@
           <button class="tool-btn" data-action="paste-img" id="btn-paste-image" title="Incolla o Inserisci Immagine (Ctrl+V)">📷 Immagine</button>
           <span class="tool-sep"></span>
           <button class="tool-btn active-toggle" id="btn-toggle-math" title="Attiva/Disattiva Anteprima KaTeX Formule">⚡ Preview Formula: ON</button>
+          <button class="tool-btn" id="btn-toggle-vim" title="Attiva/Disattiva Modalità Vim (Tasti ed editor Vim)">⌨ Vim: OFF</button>
+          <button class="tool-btn active-toggle" id="btn-sidebar-toggle-tool" title="Mostra / Nascondi Albero File (Ctrl+\)">🗂 File</button>
+          <button class="tool-btn active-toggle" id="btn-preview-toggle-tool" title="Mostra / Nascondi Anteprima PDF">📑 PDF</button>
           <span class="tool-sep"></span>
           <span class="active-filename" id="current-open-file">main.tex</span>
         </div>
@@ -188,10 +217,12 @@
 
         <!-- Statusbar -->
         <footer class="editor-statusbar">
+          <div class="sb-item sb-vim-box" id="sb-vim-status" style="display:none;"></div>
           <div class="sb-item" id="sb-cursor">Ln 1, Col 1</div>
           <div class="sb-item" id="sb-wordcount">0 parole</div>
           <div class="sb-item" id="sb-charcount">0 caratteri</div>
           <div class="sb-right">
+            <button class="sb-item sb-vim-badge" id="sb-vim-indicator" title="Clicca per attivare/disattivare la Modalità Vim">VIM: OFF</button>
             <span class="sb-item">UTF-8</span>
             <span class="sb-item">LaTeX</span>
             <span class="sb-item highlight">CRDT (Yjs)</span>
@@ -201,6 +232,12 @@
 
       <!-- Drag Resizer Handle -->
       <div class="resizer-handle" id="resizer"></div>
+
+      <!-- Floating Preview Re-open Tab (Visible when preview panel is collapsed) -->
+      <button class="expand-preview-tab hidden" id="btn-expand-preview" title="Riapri pannello destro (PDF / Log)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>PDF</span>
+      </button>
 
       <!-- Right Panel: Live PDF Viewer & Compiler Logs -->
       <aside class="preview-panel" id="preview-panel">
@@ -227,6 +264,9 @@
             <span class="zoom-level" id="zoom-label">100%</span>
             <button class="control-btn" id="btn-zoom-in" title="Ingrandisci">+</button>
             <button class="control-btn" id="btn-refresh-pdf" title="Ricarica PDF">⟳</button>
+            <button class="control-btn" id="btn-collapse-preview" title="Comprimi pannello destro (PDF / Log)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
           </div>
         </div>
 
@@ -295,7 +335,12 @@
             <strong>Documento Principale (File da compilare):</strong>
           </label>
           <p class="drawer-hint">Scegli quale file .tex contiene <code>\documentclass</code> ed è la radice del documento. Il PDF verrà creato nella stessa cartella di questo file.</p>
-          <select id="drawer-main-file" class="drawer-select"></select>
+          <div class="custom-select-wrapper">
+            <select id="drawer-main-file" class="drawer-select compiler-select-styled"></select>
+            <span class="custom-select-caret">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </div>
         </div>
 
         <div class="drawer-field">
@@ -319,6 +364,18 @@
             <input type="checkbox" id="drawer-chk-autocompile">
             <span>Compilazione automatica durante la digitazione</span>
           </label>
+        </div>
+      </div>
+
+      <!-- Section: Editor & Vim Settings -->
+      <div class="drawer-group">
+        <h4 class="drawer-group-title">MODALITÀ VIM & EDITORE</h4>
+        <div class="drawer-field">
+          <label class="drawer-checkbox-label">
+            <input type="checkbox" id="drawer-chk-vim">
+            <span><strong>Attiva Modalità Vim (Keybindings standard Vim)</strong></span>
+          </label>
+          <p class="drawer-hint">Include navigazione (<code>h</code>, <code>j</code>, <code>k</code>, <code>l</code>), modalità Normal / Insert / Visual, operatori (<code>d</code>, <code>y</code>, <code>p</code>, <code>c</code>), comando rapido <code>:w</code> per salvare e ricompilare.</p>
         </div>
       </div>
 
@@ -588,6 +645,47 @@
               <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></span>
             </div>
           </div>
+
+          <!-- Col 5: Tasti & Comandi Vim -->
+          <div class="shortcut-category vim-category">
+            <h4>⌨️ Modalità Vim (se attiva)</h4>
+            <div class="shortcut-item">
+              <span class="sc-desc">Modalità Normale (Comando)</span>
+              <span class="sc-keys"><kbd>Esc</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Inserimento testo (Insert)</span>
+              <span class="sc-keys"><kbd>i</kbd> / <kbd>a</kbd> / <kbd>o</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Selezione visuale (Visual)</span>
+              <span class="sc-keys"><kbd>v</kbd> / <kbd>V</kbd> (riga)</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Movimenti cursore</span>
+              <span class="sc-keys"><kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> / <kbd>w</kbd> <kbd>b</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Inizio / fine riga o file</span>
+              <span class="sc-keys"><kbd>0</kbd> <kbd>$</kbd> / <kbd>gg</kbd> <kbd>G</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Salva & Compila LaTeX</span>
+              <span class="sc-keys"><kbd>:w</kbd> + <kbd>Enter</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Copia / Incolla riga</span>
+              <span class="sc-keys"><kbd>yy</kbd> / <kbd>p</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Cancella parola / riga</span>
+              <span class="sc-keys"><kbd>dw</kbd> / <kbd>dd</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Annulla / Ripristina</span>
+              <span class="sc-keys"><kbd>u</kbd> / <kbd>Ctrl</kbd> + <kbd>r</kbd></span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -599,9 +697,10 @@
   <!-- KaTeX, PDF.js and External Libraries -->
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <script src="vendor/pdf.min.js"></script>
+  <script src="vendor/monaco-vim.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
   <!-- Application Core -->
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>

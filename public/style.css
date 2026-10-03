@@ -133,83 +133,112 @@ body {
   box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
 }
 
-/* Main Document Selector (Topbar) */
-.main-doc-picker {
+/* ================= Modern Aesthetic Select Pickers (Topbar) ================= */
+.topbar-select-card {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: var(--bg-dark-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  transition: border-color 0.15s ease;
-}
-
-.main-doc-picker:hover, .main-doc-picker:focus-within {
-  border-color: var(--overleaf-green);
-}
-
-.main-doc-picker .picker-icon {
-  font-size: 13px;
-  user-select: none;
-}
-
-.main-doc-picker select {
-  background: transparent;
-  border: none;
-  color: var(--text-main);
-  font-size: 12px;
-  font-weight: 500;
-  outline: none;
+  gap: 7px;
+  background: linear-gradient(180deg, #1e222a 0%, #14171d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 3px 8px 3px 6px;
+  height: 32px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
-  max-width: 200px;
 }
 
-.main-doc-picker select option {
-  background: var(--bg-dark-1);
-  color: var(--text-main);
+.topbar-select-card:hover {
+  background: linear-gradient(180deg, #242934 0%, #181c24 100%);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
-/* Topbar Compiler Engine Picker */
-.compiler-picker {
+.topbar-select-card:focus-within {
+  border-color: var(--overleaf-green);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25), 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.topbar-select-card.main-doc-picker:focus-within {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25), 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.select-chip-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  user-select: none;
+  text-transform: uppercase;
+}
+
+.select-chip-badge.doc-badge {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.select-chip-badge.compiler-badge {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.topbar-select-card .picker-icon {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.28);
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-  color: var(--overleaf-green);
-  transition: all 0.2s ease;
+  color: #60a5fa;
 }
 
-.compiler-picker:hover, .compiler-picker:focus-within {
-  border-color: var(--overleaf-green);
-  background: rgba(16, 185, 129, 0.16);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+.topbar-select-card .compiler-icon {
+  display: flex;
+  align-items: center;
+  color: #34d399;
 }
 
-.compiler-picker .compiler-icon {
-  font-size: 12px;
-  user-select: none;
-}
-
-.compiler-picker select {
+.styled-topbar-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   background: transparent;
   border: none;
-  color: var(--text-main);
-  font-size: 12px;
+  outline: none;
+  color: #f1f5f9;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 11.5px;
   font-weight: 600;
-  outline: none;
   cursor: pointer;
+  padding: 2px 14px 2px 0;
+  max-width: 175px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.compiler-picker select option {
-  background: var(--bg-dark-1);
-  color: var(--text-main);
+.styled-topbar-select option {
+  background: #181a20;
+  color: #f1f5f9;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 12px;
+  padding: 8px 12px;
+}
+
+.select-chevron-icon {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.topbar-select-card:hover .select-chevron-icon {
+  color: #f1f5f9;
+  transform: translateY(1px);
 }
 
 /* Recompile Button (Overleaf Style) */
@@ -427,6 +456,103 @@ body {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+
+.sidebar.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border-right: none !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  display: none !important;
+}
+
+.expand-sidebar-tab {
+  position: absolute;
+  left: 0;
+  top: 48px;
+  z-index: 100;
+  background: linear-gradient(180deg, #1f232b 0%, #15181e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: none;
+  color: var(--text-secondary);
+  border-radius: 0 6px 6px 0;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 2px 3px 10px rgba(0, 0, 0, 0.45);
+  transition: all 0.2s ease;
+}
+
+.expand-sidebar-tab:hover {
+  background: linear-gradient(180deg, #262c36 0%, #1a1e26 100%);
+  color: var(--overleaf-green);
+  border-color: var(--overleaf-green);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+}
+
+.expand-sidebar-tab.hidden {
+  display: none !important;
+}
+
+.expand-preview-tab {
+  position: absolute;
+  right: 0;
+  top: 48px;
+  z-index: 100;
+  background: linear-gradient(180deg, #1f232b 0%, #15181e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: none;
+  color: var(--text-secondary);
+  border-radius: 6px 0 0 6px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: -2px 3px 10px rgba(0, 0, 0, 0.45);
+  transition: all 0.2s ease;
+}
+
+.expand-preview-tab:hover {
+  background: linear-gradient(180deg, #262c36 0%, #1a1e26 100%);
+  color: var(--overleaf-green);
+  border-color: var(--overleaf-green);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+}
+
+.expand-preview-tab.hidden {
+  display: none !important;
+}
+
+.sidebar-collapse-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--bg-dark-2);
+  border-color: var(--border-subtle);
+  color: #f87171;
 }
 
 .sidebar-header {
@@ -715,6 +841,75 @@ body {
   font-weight: 600;
 }
 
+/* ================= Statusbar & Vim Mode Indicators ================= */
+.sb-vim-box {
+  display: inline-flex;
+  align-items: center;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.sb-vim-box.mode-normal {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.sb-vim-box.mode-insert {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.sb-vim-box.mode-visual {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+
+.sb-vim-badge {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sb-vim-badge:hover {
+  border-color: var(--overleaf-green);
+  color: var(--overleaf-green);
+}
+
+.sb-vim-badge.active {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: var(--overleaf-green);
+  color: var(--overleaf-green);
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.3);
+}
+
+.tool-btn.vim-active {
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: var(--overleaf-green) !important;
+  color: var(--overleaf-green) !important;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+}
+
+.shortcut-category.vim-category {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.03);
+}
+
 /* ================= Draggable Resizer ================= */
 .resizer-handle {
   width: 6px;
@@ -736,6 +931,19 @@ body {
   border-left: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+
+.preview-panel.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border-left: none !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  display: none !important;
 }
 
 .preview-navbar {

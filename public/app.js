@@ -31,7 +31,9 @@ const state = {
   expandedFolders: new Set(['sections', 'figures', 'chapters']),
   peerDecorations: new Map(),
   errorDecorations: [],
-  mathPreviewEnabled: true
+  mathPreviewEnabled: true,
+  vimEnabled: localStorage.getItem('texsync_vim_mode') === 'true',
+  vimMode: null
 };
 
 function getRandomColor() {
@@ -51,6 +53,10 @@ const collaboratorAvatars = document.getElementById('collaborator-avatars');
 const btnShare = document.getElementById('btn-share');
 const btnDownloadPdf = document.getElementById('btn-download-pdf');
 const fileTree = document.getElementById('file-tree');
+const sidebar = document.getElementById('sidebar');
+const btnCollapseSidebar = document.getElementById('btn-collapse-sidebar');
+const btnExpandSidebar = document.getElementById('btn-expand-sidebar');
+const btnCollapseAllFolders = document.getElementById('btn-collapse-all-folders');
 const btnNewFile = document.getElementById('btn-new-file');
 const btnNewFolder = document.getElementById('btn-new-folder');
 const btnUploadFile = document.getElementById('btn-upload-file');
@@ -60,6 +66,11 @@ const currentOpenFile = document.getElementById('current-open-file');
 const sbCursor = document.getElementById('sb-cursor');
 const sbWordcount = document.getElementById('sb-wordcount');
 const sbCharcount = document.getElementById('sb-charcount');
+const sbVimStatus = document.getElementById('sb-vim-status');
+const sbVimIndicator = document.getElementById('sb-vim-indicator');
+const btnToggleVim = document.getElementById('btn-toggle-vim');
+const btnSidebarToggleTool = document.getElementById('btn-sidebar-toggle-tool');
+const btnPreviewToggleTool = document.getElementById('btn-preview-toggle-tool');
 const pdfFrame = document.getElementById('pdf-frame');
 const emptyPdfState = document.getElementById('empty-pdf-state');
 const tabLogs = document.getElementById('tab-logs');
@@ -70,6 +81,8 @@ const btnZoomIn = document.getElementById('btn-zoom-in');
 const btnZoomOut = document.getElementById('btn-zoom-out');
 const zoomLabel = document.getElementById('zoom-label');
 const btnRefreshPdf = document.getElementById('btn-refresh-pdf');
+const btnCollapsePreview = document.getElementById('btn-collapse-preview');
+const btnExpandPreview = document.getElementById('btn-expand-preview');
 const resizer = document.getElementById('resizer');
 const editorSection = document.getElementById('editor-section');
 const previewPanel = document.getElementById('preview-panel');
@@ -98,6 +111,7 @@ const btnCloseDrawer = document.getElementById('btn-close-drawer');
 const drawerMainFile = document.getElementById('drawer-main-file');
 const drawerCompilerEngine = document.getElementById('drawer-compiler-engine');
 const drawerChkAutocompile = document.getElementById('drawer-chk-autocompile');
+const drawerChkVim = document.getElementById('drawer-chk-vim');
 const drawerRoomName = document.getElementById('drawer-room-name');
 const drawerFileCount = document.getElementById('drawer-file-count');
 const drawerBtnPdf = document.getElementById('drawer-btn-pdf');
@@ -548,8 +562,7 @@ function initMonaco() {
 
     // 16. Ctrl+\: Toggle Barra Laterale File
     state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyCode.Backslash, () => {
-      const sb = document.getElementById('sidebar');
-      if (sb) sb.style.display = sb.style.display === 'none' ? 'flex' : 'none';
+      toggleSidebar();
     });
 
     // 17. F1: Apri Modale Scorciatoie da tastiera
@@ -620,6 +633,12 @@ function initMonaco() {
       currentOpenFile.textContent = state.currentFile;
     }
     loadFileIntoEditor(state.currentFile);
+
+    if (state.vimEnabled) {
+      setTimeout(() => {
+        enableVimMode();
+      }, 80);
+    }
   });
 }
 
@@ -635,72 +654,479 @@ function registerLatexSnippets() {
         endColumn: word.endColumn
       };
 
-      const suggestions = [
+      const S = monaco.languages.CompletionItemKind.Snippet;
+      const R = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
+
+      const rawSnippets = [
+        // --- Condizioni & Branche (Richiesta esplicita: cases) ---
         {
-          label: '\\section',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\section{${1:Titolo Sezione}}\n$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Nuova sezione',
-          range
+          label: 'cases',
+          filterText: 'cases \\cases \\begin{cases} case',
+          insertText: '\\begin{cases}\n  ${1:x}, & \\text{se } ${2:x > 0} \\\\\n  ${3:0}, & \\text{altrimenti}\n\\end{cases}$0',
+          documentation: 'Ambiente cases per funzioni definite a tratti o condizioni multiple'
         },
         {
-          label: '\\subsection',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\subsection{${1:Titolo Sottosezione}}\n$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Nuova sottosezione',
-          range
+          label: '\\begin{cases}',
+          filterText: '\\begin{cases} cases',
+          insertText: '\\begin{cases}\n  ${1:espressione_1}, & \\text{se } ${2:condizione_1} \\\\\n  ${3:espressione_2}, & \\text{se } ${4:condizione_2} \\\\\n  ${5:espressione_default}, & \\text{altrimenti}\n\\end{cases}$0',
+          documentation: 'Funzione definita a tratti (amsmath)'
+        },
+
+        // --- Matrici e Vettori ---
+        {
+          label: 'pmatrix',
+          filterText: 'pmatrix \\pmatrix \\begin{pmatrix} matrice parentesi tonde',
+          insertText: '\\begin{pmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{pmatrix}$0',
+          documentation: 'Matrice con parentesi tonde (pmatrix)'
         },
         {
-          label: '\\begin{equation}',
-          kind: monaco.languages.CompletionItemKind.Snippet,
+          label: 'bmatrix',
+          filterText: 'bmatrix \\bmatrix \\begin{bmatrix} matrice parentesi quadre',
+          insertText: '\\begin{bmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{bmatrix}$0',
+          documentation: 'Matrice con parentesi quadre (bmatrix)'
+        },
+        {
+          label: 'vmatrix',
+          filterText: 'vmatrix \\vmatrix \\begin{vmatrix} determinante matrice barre',
+          insertText: '\\begin{vmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{vmatrix}$0',
+          documentation: 'Determinante o matrice con barre verticali (vmatrix)'
+        },
+        {
+          label: 'Vmatrix',
+          filterText: 'Vmatrix \\Vmatrix \\begin{Vmatrix} norma matrice doppie barre',
+          insertText: '\\begin{Vmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{Vmatrix}$0',
+          documentation: 'Matrice con doppie barre verticali (norma)'
+        },
+        {
+          label: 'matrix',
+          filterText: 'matrix \\matrix \\begin{matrix}',
+          insertText: '\\begin{matrix}\n  ${1:a} & ${2:b} \\\\\n  ${3:c} & ${4:d}\n\\end{matrix}$0',
+          documentation: 'Matrice senza delimitatori'
+        },
+
+        // --- Equazioni e Allineamenti Matematici ---
+        {
+          label: 'align',
+          filterText: 'align \\align \\begin{align} allinea equazioni',
+          insertText: '\\begin{align}\n  ${1:f(x)} &= ${2:ax + b} \\label{eq:${3:label}} \\\\\n  ${4:g(x)} &= ${5:cx + d}\n\\end{align}$0',
+          documentation: 'Sistema di equazioni allineate e numerate (align)'
+        },
+        {
+          label: 'align*',
+          filterText: 'align* \\align* \\begin{align*}',
+          insertText: '\\begin{align*}\n  ${1:f(x)} &= ${2:ax + b} \\\\\n  ${3:g(x)} &= ${4:cx + d}\n\\end{align*}$0',
+          documentation: 'Equazioni allineate non numerate (align*)'
+        },
+        {
+          label: 'equation',
+          filterText: 'equation \\equation \\begin{equation} eq',
           insertText: '\\begin{equation}\n  ${1:E = mc^2}\n  \\label{eq:${2:label}}\n\\end{equation}\n$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Formula matematica numerata',
-          range
+          documentation: 'Equazione matematica centrata e numerata'
         },
         {
-          label: '\\begin{itemize}',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\begin{itemize}\n  \\item ${1:Primo elemento}\n  \\item ${2:Secondo elemento}\n\\end{itemize}\n$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Elenco puntato',
-          range
+          label: 'equation*',
+          filterText: 'equation* \\equation* \\begin{equation*}',
+          insertText: '\\begin{equation*}\n  ${1:E = mc^2}\n\\end{equation*}\n$0',
+          documentation: 'Equazione matematica centrata non numerata'
         },
         {
-          label: '\\begin{figure}',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${1:figures/diagram.png}}\n  \\caption{${2:Didascalia}}\n  \\label{fig:${3:label}}\n\\end{figure}\n$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Figura con didascalia',
-          range
+          label: 'gather',
+          filterText: 'gather \\gather \\begin{gather}',
+          insertText: '\\begin{gather}\n  ${1:a + b = c} \\\\\n  ${2:d + e = f}\n\\end{gather}$0',
+          documentation: 'Gruppo di equazioni centrate numerate'
         },
         {
-          label: '\\cite',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\cite{${1:chiave}}',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Citazione bibliografica',
-          range
+          label: 'split',
+          filterText: 'split \\split \\begin{split}',
+          insertText: '\\begin{split}\n  ${1:f(x)} &= ${2:a + b + c} \\\\\n            &= ${3:d + e}\n\\end{split}$0',
+          documentation: 'Suddivisione di una singola equazione su più righe allineate'
         },
         {
-          label: '\\frac',
-          kind: monaco.languages.CompletionItemKind.Snippet,
-          insertText: '\\frac{${1:num}}{${2:den}}',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Frazione matematica',
-          range
+          label: 'multline',
+          filterText: 'multline \\multline \\begin{multline}',
+          insertText: '\\begin{multline}\n  ${1:lunga formula parte 1} \\\\\n  ${2:parte centrale} \\\\\n  ${3:fine della formula}\n\\end{multline}$0',
+          documentation: 'Formula lunga spezzata su più righe'
         },
         {
           label: '\\[',
-          kind: monaco.languages.CompletionItemKind.Snippet,
+          filterText: '\\[ displaymath display math formula riga',
           insertText: '\\[\n  ${1:formula}\n\\]$0',
-          insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          documentation: 'Formula su riga separata \\[ ... \\]',
-          range
+          documentation: 'Formula su riga separata \\[ ... \\]'
+        },
+
+        // --- Operatori, Integrali, Somme e Simboli ---
+        {
+          label: '\\frac',
+          filterText: '\\frac frac frazione fr',
+          insertText: '\\frac{${1:numeratore}}{${2:denominatore}}$0',
+          documentation: 'Frazione matematica: \\frac{a}{b}'
+        },
+        {
+          label: '\\sqrt',
+          filterText: '\\sqrt sqrt radice rad',
+          insertText: '\\sqrt[${1:n}]{${2:x}}$0',
+          documentation: 'Radice quadrata o n-esima: \\sqrt[n]{x}'
+        },
+        {
+          label: '\\int',
+          filterText: '\\int int integrale definito',
+          insertText: '\\int_{${1:a}}^{${2:b}} ${3:f(x)} \\, d${4:x}$0',
+          documentation: 'Integrale definito: \\int_{a}^{b} f(x) dx'
+        },
+        {
+          label: '\\iint',
+          filterText: '\\iint iint integrale doppio',
+          insertText: '\\iint_{${1:D}} ${2:f(x, y)} \\, dx \\, dy$0',
+          documentation: 'Integrale doppio'
+        },
+        {
+          label: '\\oint',
+          filterText: '\\oint oint integrale linea chiuso',
+          insertText: '\\oint_{${1:\\Gamma}} ${2:\\vec{F}} \\cdot d\\vec{r}$0',
+          documentation: 'Integrale di linea chiuso'
+        },
+        {
+          label: '\\sum',
+          filterText: '\\sum sum sommatoria',
+          insertText: '\\sum_{${1:i=1}}^{${2:n}} ${3:a_i}$0',
+          documentation: 'Sommatoria: \\sum_{i=1}^{n} a_i'
+        },
+        {
+          label: '\\prod',
+          filterText: '\\prod prod produttoria',
+          insertText: '\\prod_{${1:i=1}}^{${2:n}} ${3:x_i}$0',
+          documentation: 'Produttoria: \\prod_{i=1}^{n} x_i'
+        },
+        {
+          label: '\\lim',
+          filterText: '\\lim lim limite',
+          insertText: '\\lim_{${1:x} \\to ${2:\\infty}} ${3:f(x)}$0',
+          documentation: 'Limite: \\lim_{x \\to \\infty} f(x)'
+        },
+        {
+          label: '\\partial',
+          filterText: '\\partial partial derivata parziale diff',
+          insertText: '\\frac{\\partial ${1:f}}{\\partial ${2:x}}$0',
+          documentation: 'Derivata parziale'
+        },
+        {
+          label: '\\binom',
+          filterText: '\\binom binom coefficiente binomiale combinazioni',
+          insertText: '\\binom{${1:n}}{${2:k}}$0',
+          documentation: 'Coefficiente binomiale (n su k)'
+        },
+        {
+          label: '\\left\\right',
+          filterText: '\\left\\right left right parentesi grandi',
+          insertText: '\\left( ${1:espressione} \\right)$0',
+          documentation: 'Parentesi adattive in base all\'altezza del contenuto'
+        },
+        {
+          label: '\\mathbb',
+          filterText: '\\mathbb mathbb insiemi numerici R N Z C',
+          insertText: '\\mathbb{${1:R}}$0',
+          documentation: 'Font blackboard bold (es. insiemi numerici R, N, Z, Q, C)'
+        },
+        {
+          label: '\\mathcal',
+          filterText: '\\mathcal mathcal calligrafico',
+          insertText: '\\mathcal{${1:L}}$0',
+          documentation: 'Font matematico calligrafico'
+        },
+        {
+          label: '\\mathbf',
+          filterText: '\\mathbf mathbf grassetto math vettore',
+          insertText: '\\mathbf{${1:x}}$0',
+          documentation: 'Font matematico in grassetto'
+        },
+        {
+          label: '\\text',
+          filterText: '\\text text testo formula',
+          insertText: '\\text{${1:testo}}$0',
+          documentation: 'Inserisci testo regolare all\'interno di una formula matematica'
+        },
+
+        // --- Teoremi, Dimostrazioni & Ambienti Scientifici ---
+        {
+          label: 'theorem',
+          filterText: 'theorem \\theorem \\begin{theorem} teorema',
+          insertText: '\\begin{theorem}[${1:Nome Teorema}]\n  \\label{thm:${2:label}}\n  ${3:Enunciato del teorema.}\n\\end{theorem}\n$0',
+          documentation: 'Ambiente Teorema (amsthm)'
+        },
+        {
+          label: 'lemma',
+          filterText: 'lemma \\lemma \\begin{lemma}',
+          insertText: '\\begin{lemma}\n  \\label{lem:${1:label}}\n  ${2:Enunciato del lemma.}\n\\end{lemma}\n$0',
+          documentation: 'Ambiente Lemma'
+        },
+        {
+          label: 'proposition',
+          filterText: 'proposition \\proposition \\begin{proposition} proposizione',
+          insertText: '\\begin{proposition}\n  \\label{prop:${1:label}}\n  ${2:Enunciato della proposizione.}\n\\end{proposition}\n$0',
+          documentation: 'Ambiente Proposizione'
+        },
+        {
+          label: 'corollary',
+          filterText: 'corollary \\corollary \\begin{corollary} corollario',
+          insertText: '\\begin{corollary}\n  \\label{cor:${1:label}}\n  ${2:Enunciato del corollario.}\n\\end{corollary}\n$0',
+          documentation: 'Ambiente Corollario'
+        },
+        {
+          label: 'definition',
+          filterText: 'definition \\definition \\begin{definition} definizione def',
+          insertText: '\\begin{definition}[${1:Termine}]\n  \\label{def:${2:label}}\n  ${3:Definizione del termine.}\n\\end{definition}\n$0',
+          documentation: 'Ambiente Definizione'
+        },
+        {
+          label: 'proof',
+          filterText: 'proof \\proof \\begin{proof} dimostrazione',
+          insertText: '\\begin{proof}\n  ${1:Dimostrazione.}\n\\end{proof}\n$0',
+          documentation: 'Ambiente Dimostrazione con quadratino QED finale'
+        },
+        {
+          label: 'example',
+          filterText: 'example \\example \\begin{example} esempio',
+          insertText: '\\begin{example}\n  ${1:Esempio illustrativo.}\n\\end{example}\n$0',
+          documentation: 'Ambiente Esempio'
+        },
+        {
+          label: 'remark',
+          filterText: 'remark \\remark \\begin{remark} osservazione nota',
+          insertText: '\\begin{remark}\n  ${1:Osservazione o nota esplicativa.}\n\\end{remark}\n$0',
+          documentation: 'Ambiente Osservazione / Remark'
+        },
+
+        // --- Tabelle ---
+        {
+          label: 'table',
+          filterText: 'table \\table \\begin{table} tabella float booktabs',
+          insertText: '\\begin{table}[htbp]\n  \\centering\n  \\caption{${1:Didascalia tabella}}\n  \\label{tab:${2:label}}\n  \\begin{tabular}{${3:llr}}\n    \\toprule\n    \\textbf{${4:Colonna 1}} & \\textbf{${5:Colonna 2}} & \\textbf{${6:Colonna 3}} \\\\\n    \\midrule\n    ${7:Dato 1} & ${8:Dato 2} & ${9:Dato 3} \\\\\n    ${10:Dato 4} & ${11:Dato 5} & ${12:Dato 6} \\\\\n    \\bottomrule\n  \\end{tabular}\n\\end{table}\n$0',
+          documentation: 'Tabella professionale fluttuante con booktabs (toprule, midrule, bottomrule)'
+        },
+        {
+          label: 'tabular',
+          filterText: 'tabular \\tabular \\begin{tabular}',
+          insertText: '\\begin{tabular}{${1:|c|c|}}\n  \\hline\n  ${2:Intestazione 1} & ${3:Intestazione 2} \\\\\n  \\hline\n  ${4:Dato 1} & ${5:Dato 2} \\\\\n  \\hline\n\\end{tabular}\n$0',
+          documentation: 'Griglia tabellare base'
+        },
+
+        // --- Figure & Grafica ---
+        {
+          label: 'figure',
+          filterText: 'figure \\figure \\begin{figure} immagine fig',
+          insertText: '\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=${1:0.8}\\textwidth]{${2:figures/diagram.png}}\n  \\caption{${3:Didascalia figura}}\n  \\label{fig:${4:label}}\n\\end{figure}\n$0',
+          documentation: 'Figura fluttuante con didascalia ed etichetta'
+        },
+        {
+          label: 'subfigure',
+          filterText: 'subfigure \\subfigure figure affiancate subcaption',
+          insertText: '\\begin{figure}[htbp]\n  \\centering\n  \\begin{subfigure}[b]{0.48\\textwidth}\n    \\centering\n    \\includegraphics[width=\\textwidth]{${1:figures/fig1.png}}\n    \\caption{${2:Prima figura}}\n    \\label{fig:${3:sub1}}\n  \\end{subfigure}\n  \\hfill\n  \\begin{subfigure}[b]{0.48\\textwidth}\n    \\centering\n    \\includegraphics[width=\\textwidth]{${4:figures/fig2.png}}\n    \\caption{${5:Seconda figura}}\n    \\label{fig:${6:sub2}}\n  \\end{subfigure}\n  \\caption{${7:Didascalia globale}}\n  \\label{fig:${8:main}}\n\\end{figure}\n$0',
+          documentation: 'Due sottofigure affiancate con didascalie individuali'
+        },
+        {
+          label: 'tikzpicture',
+          filterText: 'tikzpicture \\tikzpicture \\begin{tikzpicture} tikz disegno grafico',
+          insertText: '\\begin{tikzpicture}\n  \\draw[thick, ->] (0,0) -- (3,0) node[anchor=north west] {${1:x}};\n  \\draw[thick, ->] (0,0) -- (0,3) node[anchor=south east] {${2:y}};\n  ${3:\\draw[blue, thick] (0,0) -- (2,2);}\n\\end{tikzpicture}\n$0',
+          documentation: 'Disegno o diagramma vettoriale TikZ'
+        },
+
+        // --- Algoritmi & Sorgenti di Codice ---
+        {
+          label: 'algorithm',
+          filterText: 'algorithm \\algorithm \\begin{algorithm} algo pseudocodice algorithmic',
+          insertText: '\\begin{algorithm}[H]\n  \\caption{${1:Nome Algoritmo}}\n  \\label{alg:${2:label}}\n  \\begin{algorithmic}[1]\n    \\Require ${3:Input}\n    \\Ensure ${4:Output}\n    \\State ${5:Inizializzazione}\n    \\While{${6:condizione}}\n      \\State ${7:istruzione}\n    \\EndWhile\n    \\State \\textbf{return} ${8:risultato}\n  \\end{algorithmic}\n\\end{algorithm}\n$0',
+          documentation: 'Pseudocodice strutturato con algorithmicx'
+        },
+        {
+          label: 'lstlisting',
+          filterText: 'lstlisting \\lstlisting \\begin{lstlisting} codice code sorgente listings',
+          insertText: '\\begin{lstlisting}[language=${1:Python}, caption={${2:Titolo sorgente}}, label=lst:${3:label}]\n${4:# Inserisci codice qui}\n\\end{lstlisting}\n$0',
+          documentation: 'Blocco sorgente con evidenziazione sintassi (listings)'
+        },
+        {
+          label: 'minted',
+          filterText: 'minted \\minted \\begin{minted} codice evidenziato pygments',
+          insertText: '\\begin{minted}[linenos, frame=lines]{${1:python}}\n${2:# Inserisci codice qui}\n\\end{minted}\n$0',
+          documentation: 'Blocco sorgente evidenziato con minted/pygments'
+        },
+
+        // --- Elenchi & Liste ---
+        {
+          label: 'itemize',
+          filterText: 'itemize \\itemize \\begin{itemize} elenco puntato lista',
+          insertText: '\\begin{itemize}\n  \\item ${1:Primo elemento}\n  \\item ${2:Secondo elemento}\n\\end{itemize}\n$0',
+          documentation: 'Elenco puntato (itemize)'
+        },
+        {
+          label: 'enumerate',
+          filterText: 'enumerate \\enumerate \\begin{enumerate} elenco numerato',
+          insertText: '\\begin{enumerate}\n  \\item ${1:Primo elemento}\n  \\item ${2:Secondo elemento}\n\\end{enumerate}\n$0',
+          documentation: 'Elenco numerato (enumerate)'
+        },
+        {
+          label: 'description',
+          filterText: 'description \\description \\begin{description} glossario definizioni',
+          insertText: '\\begin{description}\n  \\item[${1:Termine 1}] ${2:Descrizione 1}\n  \\item[${3:Termine 2}] ${4:Descrizione 2}\n\\end{description}\n$0',
+          documentation: 'Elenco descrittivo a termini'
+        },
+
+        // --- Sezioni & Struttura del Documento ---
+        {
+          label: '\\chapter',
+          filterText: '\\chapter chapter capitolo',
+          insertText: '\\chapter{${1:Titolo Capitolo}}\n\\label{chap:${2:label}}\n$0',
+          documentation: 'Nuovo capitolo (book / report)'
+        },
+        {
+          label: '\\section',
+          filterText: '\\section section sezione',
+          insertText: '\\section{${1:Titolo Sezione}}\n\\label{sec:${2:label}}\n$0',
+          documentation: 'Nuova sezione'
+        },
+        {
+          label: '\\subsection',
+          filterText: '\\subsection subsection sottosezione',
+          insertText: '\\subsection{${1:Titolo Sottosezione}}\n\\label{subsec:${2:label}}\n$0',
+          documentation: 'Nuova sottosezione'
+        },
+        {
+          label: '\\subsubsection',
+          filterText: '\\subsubsection subsubsection',
+          insertText: '\\subsubsection{${1:Titolo Sotto-sottosezione}}\n$0',
+          documentation: 'Nuova sotto-sottosezione'
+        },
+        {
+          label: '\\paragraph',
+          filterText: '\\paragraph paragraph paragrafo',
+          insertText: '\\paragraph{${1:Titolo Paragrafo}} $0',
+          documentation: 'Nuovo paragrafo intitolato'
+        },
+        {
+          label: '\\appendix',
+          filterText: '\\appendix appendix appendice',
+          insertText: '\\appendix\n$0',
+          documentation: 'Inizio sezione appendici'
+        },
+
+        // --- Citazioni, Riferimenti & Bibliografia ---
+        {
+          label: '\\cite',
+          filterText: '\\cite cite citazione bibliografia',
+          insertText: '\\cite{${1:chiave}}$0',
+          documentation: 'Citazione bibliografica standard'
+        },
+        {
+          label: '\\citep',
+          filterText: '\\citep citep citazione parentesi natbib',
+          insertText: '\\citep{${1:chiave}}$0',
+          documentation: 'Citazione tra parentesi (natbib)'
+        },
+        {
+          label: '\\citet',
+          filterText: '\\citet citet citazione testuale natbib',
+          insertText: '\\citet{${1:chiave}}$0',
+          documentation: 'Citazione testuale autore-anno (natbib)'
+        },
+        {
+          label: '\\ref',
+          filterText: '\\ref ref riferimento incrociato',
+          insertText: '\\ref{${1:label}}$0',
+          documentation: 'Riferimento incrociato generico'
+        },
+        {
+          label: '\\eqref',
+          filterText: '\\eqref eqref equazione riferimento parentesi',
+          insertText: '\\eqref{eq:${1:label}}$0',
+          documentation: 'Riferimento ad equazione con parentesi tonde automatiche (amsmath)'
+        },
+        {
+          label: '\\pageref',
+          filterText: '\\pageref pageref pagina',
+          insertText: '\\pageref{${1:label}}$0',
+          documentation: 'Numero di pagina del riferimento'
+        },
+        {
+          label: '\\autoref',
+          filterText: '\\autoref autoref riferimento automatico hyperref',
+          insertText: '\\autoref{${1:label}}$0',
+          documentation: 'Riferimento con nome prefisso automatico (Sezione, Figura, Tabella) tramite hyperref'
+        },
+        {
+          label: '\\label',
+          filterText: '\\label label etichetta',
+          insertText: '\\label{${1:sec}:${2:nome}}$0',
+          documentation: 'Etichetta per riferimenti incrociati'
+        },
+        {
+          label: '\\footnote',
+          filterText: '\\footnote footnote nota pie pagina',
+          insertText: '\\footnote{${1:Testo della nota a piè di pagina}}$0',
+          documentation: 'Nota a piè di pagina'
+        },
+        {
+          label: '\\href',
+          filterText: '\\href href link url ipertestuale',
+          insertText: '\\href{${1:https://example.com}}{${2:Testo link}}$0',
+          documentation: 'Collegamento ipertestuale con testo personalizzato'
+        },
+        {
+          label: '\\url',
+          filterText: '\\url url link indirizzo web',
+          insertText: '\\url{${1:https://example.com}}$0',
+          documentation: 'URL visualizzato direttamente'
+        },
+
+        // --- Box, Minipage & Presentazioni Beamer ---
+        {
+          label: 'minipage',
+          filterText: 'minipage \\minipage \\begin{minipage}',
+          insertText: '\\begin{minipage}{${1:0.48}\\textwidth}\n  ${2:% Contenuto colonna}\n\\end{minipage}$0',
+          documentation: 'Blocco a larghezza fissa per impaginazione a colonne'
+        },
+        {
+          label: 'tcolorbox',
+          filterText: 'tcolorbox \\tcolorbox \\begin{tcolorbox} riquadro colorato',
+          insertText: '\\begin{tcolorbox}[title=${1:Titolo Box}, colback=blue!5!white, colframe=blue!75!black]\n  ${2:Contenuto del riquadro colorato}\n\\end{tcolorbox}$0',
+          documentation: 'Riquadro estetico avanzato con tcolorbox'
+        },
+        {
+          label: 'frame',
+          filterText: 'frame \\frame \\begin{frame} beamer slide presentazione',
+          insertText: '\\begin{frame}{${1:Titolo Slide}}\n  \\framesubtitle{${2:Sottotitolo}}\n  ${3:% Contenuto della slide}\n\\end{frame}\n$0',
+          documentation: 'Slide di presentazione (Beamer)'
+        },
+
+        // --- Template BibTeX ---
+        {
+          label: '@article',
+          filterText: '@article bibtex articolo rivista journal',
+          insertText: '@article{${1:chiave},\n  author  = {${2:Nome Cognome}},\n  title   = {${3:Titolo Articolo}},\n  journal = {${4:Nome Rivista}},\n  year    = {${5:2026}},\n  volume  = {${6:1}},\n  pages   = {${7:1--10}}\n}$0',
+          documentation: 'Voce bibliografica per articolo scientifico su rivista (BibTeX)'
+        },
+        {
+          label: '@book',
+          filterText: '@book bibtex libro monografia publisher',
+          insertText: '@book{${1:chiave},\n  author    = {${2:Nome Cognome}},\n  title     = {${3:Titolo Libro}},\n  publisher = {${4:Casa Editrice}},\n  year      = {${5:2026}}\n}$0',
+          documentation: 'Voce bibliografica per libro o manuale (BibTeX)'
+        },
+        {
+          label: '@inproceedings',
+          filterText: '@inproceedings bibtex conferenza atti paper proceedings',
+          insertText: '@inproceedings{${1:chiave},\n  author    = {${2:Nome Cognome}},\n  title     = {${3:Titolo Paper}},\n  booktitle = {${4:Atti della Conferenza}},\n  year      = {${5:2026}}\n}$0',
+          documentation: 'Voce bibliografica per articolo in conferenza / atti (BibTeX)'
         }
       ];
+
+      const suggestions = rawSnippets.map((s) => ({
+        label: s.label,
+        filterText: s.filterText || s.label,
+        kind: S,
+        insertText: s.insertText,
+        insertTextRules: R,
+        detail: 'LaTeX Snippet',
+        documentation: s.documentation,
+        range
+      }));
 
       return { suggestions };
     }
@@ -2377,10 +2803,226 @@ window.addEventListener('keydown', (e) => {
     }
   } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
     e.preventDefault();
-    const sb = document.getElementById('sidebar');
-    if (sb) sb.style.display = sb.style.display === 'none' ? 'flex' : 'none';
+    toggleSidebar();
   }
 });
+
+// Sidebar & Preview Panel Collapsing
+function toggleSidebar(forceState) {
+  const sb = document.getElementById('sidebar');
+  if (!sb) return;
+  const isCurrentlyCollapsed = sb.classList.contains('collapsed');
+  const shouldCollapse = forceState !== undefined ? !forceState : !isCurrentlyCollapsed;
+
+  if (shouldCollapse) {
+    sb.classList.add('collapsed');
+    if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
+    if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
+  } else {
+    sb.classList.remove('collapsed');
+    if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
+    if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
+  }
+
+  setTimeout(() => {
+    state.editor?.layout();
+  }, 240);
+}
+
+function togglePreviewPanel(forceState) {
+  const pPanel = document.getElementById('preview-panel');
+  const res = document.getElementById('resizer');
+  if (!pPanel) return;
+  const isCurrentlyCollapsed = pPanel.classList.contains('collapsed');
+  const shouldCollapse = forceState !== undefined ? !forceState : !isCurrentlyCollapsed;
+
+  if (shouldCollapse) {
+    pPanel.classList.add('collapsed');
+    if (res) res.style.display = 'none';
+    if (btnExpandPreview) btnExpandPreview.classList.remove('hidden');
+    if (btnPreviewToggleTool) btnPreviewToggleTool.classList.remove('active-toggle');
+  } else {
+    pPanel.classList.remove('collapsed');
+    if (res) res.style.display = 'block';
+    if (btnExpandPreview) btnExpandPreview.classList.add('hidden');
+    if (btnPreviewToggleTool) btnPreviewToggleTool.classList.add('active-toggle');
+  }
+
+  setTimeout(() => {
+    state.editor?.layout();
+  }, 240);
+}
+
+if (btnCollapseSidebar) {
+  btnCollapseSidebar.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSidebar(false);
+    showToast('Albero file compresso');
+  });
+}
+
+if (btnExpandSidebar) {
+  btnExpandSidebar.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSidebar(true);
+  });
+}
+
+if (btnSidebarToggleTool) {
+  btnSidebarToggleTool.addEventListener('click', () => {
+    toggleSidebar();
+  });
+}
+
+if (btnCollapseAllFolders) {
+  btnCollapseAllFolders.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.expandedFolders.clear();
+    renderFileTree();
+    showToast('Tutte le cartelle chiuse');
+  });
+}
+
+if (btnCollapsePreview) {
+  btnCollapsePreview.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePreviewPanel(false);
+    showToast('Anteprima PDF compressa');
+  });
+}
+
+if (btnExpandPreview) {
+  btnExpandPreview.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePreviewPanel(true);
+  });
+}
+
+if (btnPreviewToggleTool) {
+  btnPreviewToggleTool.addEventListener('click', () => {
+    togglePreviewPanel();
+  });
+}
+
+// Vim Mode Support Implementation
+function updateVimUI(enabled) {
+  if (drawerChkVim) drawerChkVim.checked = enabled;
+  if (btnToggleVim) {
+    btnToggleVim.textContent = enabled ? '⌨ Vim: ON' : '⌨ Vim: OFF';
+    btnToggleVim.classList.toggle('vim-active', enabled);
+    btnToggleVim.classList.toggle('active-toggle', enabled);
+  }
+  if (sbVimIndicator) {
+    sbVimIndicator.textContent = enabled ? 'VIM: ON' : 'VIM: OFF';
+    sbVimIndicator.classList.toggle('active', enabled);
+  }
+  if (sbVimStatus) {
+    sbVimStatus.style.display = enabled ? 'inline-flex' : 'none';
+    if (!enabled) {
+      sbVimStatus.innerHTML = '';
+      sbVimStatus.className = 'sb-item sb-vim-box';
+    }
+  }
+}
+
+function enableVimMode() {
+  if (!state.editor) return;
+  if (state.vimMode) return;
+
+  if (!window.MonacoVim) {
+    console.warn('MonacoVim non ancora caricato');
+    return;
+  }
+
+  if (sbVimStatus) {
+    sbVimStatus.style.display = 'inline-flex';
+    sbVimStatus.className = 'sb-item sb-vim-box mode-normal';
+  }
+
+  try {
+    state.vimMode = window.MonacoVim.initVimMode(state.editor, sbVimStatus);
+
+    // Support standard :w ex command to save and compile!
+    if (window.MonacoVim.VimMode && window.MonacoVim.VimMode.Vim) {
+      window.MonacoVim.VimMode.Vim.defineEx('write', 'w', () => {
+        triggerCompile(false);
+        showToast('Documento salvato e compilato (:w)');
+      });
+    }
+
+    state.vimMode.on('vim-mode-change', (e) => {
+      if (!sbVimStatus) return;
+      sbVimStatus.className = 'sb-item sb-vim-box';
+      const m = e.mode ? e.mode.toLowerCase() : 'normal';
+      if (m === 'insert') {
+        sbVimStatus.classList.add('mode-insert');
+      } else if (m === 'visual') {
+        sbVimStatus.classList.add('mode-visual');
+      } else {
+        sbVimStatus.classList.add('mode-normal');
+      }
+    });
+  } catch (err) {
+    console.error('Errore durante l\'attivazione di Vim mode:', err);
+  }
+
+  state.vimEnabled = true;
+  localStorage.setItem('texsync_vim_mode', 'true');
+  updateVimUI(true);
+}
+
+function disableVimMode() {
+  if (state.vimMode) {
+    try {
+      state.vimMode.dispose();
+    } catch (e) {
+      console.warn('Errore durante la disattivazione di Vim mode:', e);
+    }
+    state.vimMode = null;
+  }
+
+  state.vimEnabled = false;
+  localStorage.setItem('texsync_vim_mode', 'false');
+  updateVimUI(false);
+}
+
+function toggleVimMode() {
+  if (state.vimEnabled) {
+    disableVimMode();
+    showToast('Modalità Vim Disattivata');
+  } else {
+    enableVimMode();
+    showToast('Modalità Vim Attivata (h, j, k, l, i, Esc, :w)');
+  }
+}
+
+if (btnToggleVim) {
+  btnToggleVim.addEventListener('click', () => {
+    toggleVimMode();
+  });
+}
+
+if (sbVimIndicator) {
+  sbVimIndicator.addEventListener('click', () => {
+    toggleVimMode();
+  });
+}
+
+if (drawerChkVim) {
+  drawerChkVim.checked = state.vimEnabled;
+  drawerChkVim.addEventListener('change', (e) => {
+    if (e.target.checked) {
+      enableVimMode();
+      showToast('Modalità Vim Attivata');
+    } else {
+      disableVimMode();
+      showToast('Modalità Vim Disattivata');
+    }
+  });
+}
+
+// Initial sync of Vim UI
+updateVimUI(state.vimEnabled);
 
 // Toolbar buttons
 if (btnPasteImage) {
@@ -2411,4 +3053,5 @@ initMonaco();
 connectRelay();
 populateMainDocSelects();
 renderFileTree();
+
 
