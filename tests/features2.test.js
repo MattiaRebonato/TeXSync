@@ -172,4 +172,37 @@ Come mostrato in Figura \\ref{fig:arch}...
     expect(replaced['main.tex']).toBe('Capitolo iniziale con OverleafSim per testare OverleafSim nel progetto.');
     expect(replaced['chapters/ch1.tex']).toBe('Un secondo file dove OverleafSim appare di nuovo.');
   });
+
+  it('4. Image Paste & Upload API: correctly handles data-URI base64 and saves uncorrupted binary image to disk', async () => {
+    // 1x1 transparent PNG binary bytes
+    const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const dataUri = `data:image/png;base64,${pngBytes.toString('base64')}`;
+
+    const res = await fetch(`http://127.0.0.1:19993/api/upload/${TEST_ROOM}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: 'figures/pasted_screenshot.png',
+        isText: false,
+        base64: dataUri
+      })
+    });
+
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+
+    // Verify file on disk
+    const savedPath = path.join(TEST_DIR, 'figures/pasted_screenshot.png');
+    expect(fs.existsSync(savedPath)).toBe(true);
+    const fileBytes = fs.readFileSync(savedPath);
+    expect(fileBytes).toEqual(pngBytes);
+
+    // Verify it is served back by /api/file/ with image/png MIME
+    const getRes = await fetch(`http://127.0.0.1:19993/api/file/${TEST_ROOM}/figures/pasted_screenshot.png`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('content-type')).toContain('image/png');
+    const servedBuf = Buffer.from(await getRes.arrayBuffer());
+    expect(servedBuf).toEqual(pngBytes);
+  });
 });

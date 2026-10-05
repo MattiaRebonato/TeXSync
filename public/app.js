@@ -537,6 +537,11 @@ function initMonaco() {
       bracketPairColorization: { enabled: true }
     });
 
+    const editorDomNode = state.editor.getDomNode();
+    if (editorDomNode) {
+      editorDomNode.addEventListener('paste', handleGlobalPaste, true);
+    }
+
     // Custom helper for typing LaTeX formulas: typing '[' after '\' expands to \[ \] instead of \[]
     state.editor.onKeyDown((e) => {
       if (e.browserEvent && e.browserEvent.key === '[') {
@@ -3295,8 +3300,42 @@ function updateMathPreview() {
 }
 
 // ================= Image Copy-Paste & Drag-and-Drop =================
+function extractImageFromClipboard(e) {
+  const dt = e.clipboardData;
+  if (!dt) return null;
+
+  // 1. Check dt.files (e.g. copied file from Explorer or desktop)
+  if (dt.files && dt.files.length > 0) {
+    for (let i = 0; i < dt.files.length; i++) {
+      const file = dt.files[i];
+      if ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(file.name || '')) {
+        return file;
+      }
+    }
+  }
+
+  // 2. Check dt.items (e.g. screenshot from Win+Shift+S, Snipping Tool, or browser copy image)
+  if (dt.items && dt.items.length > 0) {
+    for (let i = 0; i < dt.items.length; i++) {
+      const item = dt.items[i];
+      if (item.type && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) return file;
+      }
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file && ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(file.name || ''))) {
+          return file;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 async function handlePastedImage(file) {
-  showToast('Caricamento immagine dagli appunti...');
+  showToast('Caricamento e salvataggio immagine dagli appunti...');
   const date = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const timestamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
@@ -3305,13 +3344,31 @@ async function handlePastedImage(file) {
   if (file.type === 'image/jpeg') ext = 'jpg';
   else if (file.type === 'image/webp') ext = 'webp';
   else if (file.type === 'image/gif') ext = 'gif';
-  else if (file.name && file.name.includes('.')) ext = file.name.split('.').pop().toLowerCase();
+  else if (file.type === 'image/svg+xml') ext = 'svg';
+  else if (file.name && file.name.includes('.')) {
+    const matchedExt = file.name.split('.').pop().toLowerCase();
+    if (['png', 'jpg', 'jpeg', 'svg', 'webp', 'gif', 'bmp'].includes(matchedExt)) {
+      ext = matchedExt;
+    }
+  }
 
-  const fileName = `figures/fig_${timestamp}.${ext}`;
+  let baseName = 'fig';
+  if (file.name && !file.name.startsWith('image.') && !file.name.startsWith('blob.')) {
+    const rawBase = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (rawBase && rawBase.length > 1) {
+      baseName = rawBase;
+    }
+  }
+
+  const fileName = `figures/${baseName}_${timestamp}.${ext}`;
 
   const reader = new FileReader();
   reader.onload = async (ev) => {
-    const base64 = ev.target.result.split(',')[1];
+    let base64 = ev.target.result;
+    if (base64 && base64.includes(',')) {
+      base64 = base64.split(',')[1];
+    }
+
     try {
       const res = await fetch(`/api/upload/${encodeURIComponent(state.roomName)}`, {
         method: 'POST',
@@ -3322,18 +3379,55 @@ async function handlePastedImage(file) {
       if (data.success) {
         state.expandedFolders.add('figures');
 
-        if (state.editor) {
-          const selection = state.editor.getSelection();
-          const snippet = `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${fileName}}\n  \\caption{Didascalia immagine}\n  \\label{fig:${timestamp}}\n\\end{figure}\n`;
-          state.editor.executeEdits('paste-image', [{
-            range: selection,
-            text: snippet,
-            forceMoveMarkers: true
-          }]);
-          state.editor.focus();
+        // Immediately update state.filesMap locally for instantaneous file tree update
+        if (state.filesMap) {
+          state.filesMap.set(fileName, {
+            path: fileName,
+            type: 'binary',
+            size: file.size || Math.round((base64 || '').length * 0.75),
+            updated: Date.now(),
+            data: base64
+          });
+        }
+        renderFileTree();
+
+        // If in a LaTeX document, insert figure environment and ensure graphicx is in preamble
+        if (state.editor && (!state.currentFile || state.currentFile.endsWith('.tex'))) {
+          const model = state.editor.getModel();
+          if (model) {
+            const docContent = model.getValue();
+            if (!docContent.includes('{graphicx}')) {
+              const docMatch = docContent.match(/\\begin\{document\}/);
+              if (docMatch) {
+                const pos = model.getPositionAt(docMatch.index);
+                model.pushEditOperations([], [{
+                  range: new state.monaco.Range(pos.lineNumber, 1, pos.lineNumber, 1),
+                  text: '\\usepackage{graphicx}\n'
+                }], () => null);
+              }
+            }
+
+            const selection = state.editor.getSelection();
+            const pos = state.editor.getPosition() || { lineNumber: model.getLineCount(), column: 1 };
+            const insertRange = (selection && !selection.isEmpty())
+              ? selection
+              : new state.monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
+
+            const snippet = `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${fileName}}\n  \\caption{Didascalia}\n  \\label{fig:${baseName}_${timestamp}}\n\\end{figure}\n`;
+
+            state.editor.executeEdits('paste-image', [{
+              range: insertRange,
+              text: snippet,
+              forceMoveMarkers: true
+            }]);
+            state.editor.focus();
+          }
         }
 
-        showToast(`📸 Immagine salvata in "${fileName}" e inserita!`);
+        showToast(`📸 Immagine salvata in "${fileName}" e inserita nel documento!`);
+        if (state.autoCompile) {
+          triggerCompile(false);
+        }
       } else {
         showToast('Errore durante il salvataggio dell\'immagine: ' + (data.error || 'Errore'), true);
       }
@@ -3344,39 +3438,42 @@ async function handlePastedImage(file) {
   reader.readAsDataURL(file);
 }
 
-// Global Paste Listener (handles Ctrl+V of images anywhere)
-window.addEventListener('paste', (e) => {
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].type && items[i].type.startsWith('image/')) {
-      e.preventDefault();
-      const file = items[i].getAsFile();
-      if (file) {
-        handlePastedImage(file);
-      }
-      return;
-    }
+// Global Paste Listener (Capture phase ensures it catches Ctrl+V before Monaco or any child stops it)
+function handleGlobalPaste(e) {
+  const imageFile = extractImageFromClipboard(e);
+  if (imageFile) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    handlePastedImage(imageFile);
+    return false;
   }
-});
+}
 
-// Drag and drop images onto Monaco Editor
-const monacoContainer = document.getElementById('monaco-container');
-if (monacoContainer) {
-  monacoContainer.addEventListener('dragover', (e) => {
+window.addEventListener('paste', handleGlobalPaste, true);
+document.addEventListener('paste', handleGlobalPaste, true);
+
+// Drag and drop images onto Editor and Sidebar
+function setupImageDrop(element) {
+  if (!element) return;
+  element.addEventListener('dragover', (e) => {
     e.preventDefault();
-    monacoContainer.style.outline = '2px dashed var(--overleaf-green)';
+    e.stopPropagation();
+    element.style.outline = '2px dashed #10b981';
   });
-  monacoContainer.addEventListener('dragleave', () => {
-    monacoContainer.style.outline = 'none';
-  });
-  monacoContainer.addEventListener('drop', (e) => {
+  element.addEventListener('dragleave', (e) => {
     e.preventDefault();
-    monacoContainer.style.outline = 'none';
+    e.stopPropagation();
+    element.style.outline = 'none';
+  });
+  element.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    element.style.outline = 'none';
     const files = e.dataTransfer?.files;
     if (files && files.length > 0) {
       for (const file of files) {
-        if (file.type.startsWith('image/')) {
+        if ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(file.name || '')) {
           handlePastedImage(file);
           break;
         }
@@ -3384,6 +3481,10 @@ if (monacoContainer) {
     }
   });
 }
+
+setupImageDrop(document.getElementById('monaco-container'));
+setupImageDrop(document.getElementById('sidebar'));
+setupImageDrop(document.getElementById('file-tree'));
 
 // ================= Shortcuts Modal Dialog =================
 function openShortcutsModal() {

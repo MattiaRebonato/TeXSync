@@ -328,6 +328,9 @@ export function createServer(options = {}) {
     const cleanPath = filename.replace(/^\/+/, '');
     const filesMap = room.doc.getMap('files');
 
+    const cleanBase64 = (base64 || '').includes(',') ? (base64 || '').split(',').pop() : (base64 || '');
+    const buffer = isText ? null : Buffer.from(cleanBase64, 'base64');
+
     room.doc.transact(() => {
       if (isText) {
         filesMap.set(cleanPath, {
@@ -340,13 +343,12 @@ export function createServer(options = {}) {
         yText.delete(0, yText.length);
         yText.insert(0, content || '');
       } else {
-        const buffer = Buffer.from(base64 || '', 'base64');
         filesMap.set(cleanPath, {
           path: cleanPath,
           type: 'binary',
-          size: buffer.length,
+          size: buffer ? buffer.length : 0,
           updated: Date.now(),
-          data: base64
+          data: cleanBase64
         });
       }
     }, 'web-upload');
@@ -359,8 +361,8 @@ export function createServer(options = {}) {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
         if (isText) {
           fs.writeFileSync(targetPath, content || '', 'utf8');
-        } else if (base64) {
-          fs.writeFileSync(targetPath, Buffer.from(base64, 'base64'));
+        } else if (buffer && buffer.length > 0) {
+          fs.writeFileSync(targetPath, buffer);
         }
       } catch (err) {
         console.warn(`[Server] Could not write uploaded file to ${tDir}:`, err.message);
