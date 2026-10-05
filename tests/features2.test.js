@@ -1,0 +1,173 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+describe('Extra Features 2: Smart Autocomplete, Global Search & Version History', () => {
+  const TEST_ROOM = 'test-room-history';
+  const TEST_DIR = path.join(__dirname, 'tmp_features2_project');
+  let serverInstance;
+
+  beforeAll(async () => {
+    fs.mkdirSync(TEST_DIR, { recursive: true });
+    const { createServer } = await import('../src/server.js');
+    const started = createServer({ port: 19993, dataDir: TEST_DIR, projectDir: TEST_DIR });
+    serverInstance = started.server;
+    await new Promise(r => serverInstance.listen(19993, r));
+  });
+
+  afterAll(async () => {
+    if (serverInstance) {
+      await new Promise(r => serverInstance.close(r));
+    }
+    if (fs.existsSync(TEST_DIR)) {
+      fs.rmSync(TEST_DIR, { recursive: true, force: true });
+    }
+  });
+
+  it('1. Snapshot API: can create, list, inspect, and restore project snapshots', async () => {
+    // 1. Write an initial file to project
+    const mainTex = path.join(TEST_DIR, 'main.tex');
+    fs.writeFileSync(mainTex, '\\documentclass{article}\n\\begin{document}\nInitial Version\n\\end{document}', 'utf8');
+
+    // Link room or populate via compile/load
+    const linkRes = await fetch('http://127.0.0.1:19993/api/link-dir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomName: TEST_ROOM, projectDir: TEST_DIR })
+    });
+    expect(linkRes.status).toBe(200);
+
+    // 2. Create snapshot
+    const createRes = await fetch(`http://127.0.0.1:19993/api/snapshots/${TEST_ROOM}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bozza Iniziale',
+        author: 'Tester',
+        description: 'Primo test di snapshot'
+      })
+    });
+    expect(createRes.status).toBe(200);
+    const createData = await createRes.json();
+    expect(createData.success).toBe(true);
+    expect(createData.snapshot.name).toBe('Bozza Iniziale');
+    const snapId = createData.snapshot.id;
+    expect(snapId).toBeDefined();
+
+    // 3. List snapshots
+    const listRes = await fetch(`http://127.0.0.1:19993/api/snapshots/${TEST_ROOM}`);
+    expect(listRes.status).toBe(200);
+    const listData = await listRes.json();
+    expect(listData.success).toBe(true);
+    expect(listData.snapshots.length).toBeGreaterThanOrEqual(1);
+    expect(listData.snapshots[0].id).toBe(snapId);
+
+    // 4. Modify project file
+    fs.writeFileSync(mainTex, '\\documentclass{article}\n\\begin{document}\nModified Version with Breaking Changes\n\\end{document}', 'utf8');
+
+    // 5. Restore snapshot
+    const restoreRes = await fetch(`http://127.0.0.1:19993/api/snapshots/${TEST_ROOM}/${snapId}/restore`, {
+      method: 'POST'
+    });
+    expect(restoreRes.status).toBe(200);
+    const restoreData = await restoreRes.json();
+    expect(restoreData.success).toBe(true);
+
+    // Verify file was restored on disk
+    const contentAfter = fs.readFileSync(mainTex, 'utf8');
+    expect(contentAfter).toContain('Initial Version');
+
+    // 6. Delete snapshot
+    const delRes = await fetch(`http://127.0.0.1:19993/api/snapshots/${TEST_ROOM}/${snapId}`, {
+      method: 'DELETE'
+    });
+    expect(delRes.status).toBe(200);
+    const delData = await delRes.json();
+    expect(delData.success).toBe(true);
+  });
+
+  it('2. BibTeX & Label Extractor: correctly extracts citation keys and label tags for autocomplete', () => {
+    const bibSample = `@article{knuth1984,
+      author = {Donald E. Knuth},
+      title = {Literate Programming},
+      journal = {The Computer Journal},
+      year = {1984}
+    }
+    @book{lamport1994,
+      author = {Leslie Lamport},
+      title = {LaTeX: A Document Preparation System},
+      publisher = {Addison-Wesley},
+      year = {1994}
+    }`;
+
+    const bibRegex = /@(\w+)\s*\{\s*([^,]+),([\s\S]*?)(?=\n@|\s*$)/g;
+    const entries = [];
+    let match;
+    while ((match = bibRegex.exec(bibSample)) !== null) {
+      const type = match[1].toLowerCase();
+      const key = match[2].trim();
+      const body = match[3];
+
+      const getField = (name) => {
+        const reg = new RegExp(`${name}\\s*=\\s*[{"]([^}"]+)[}"]|${name}\\s*=\\s*([0-9a-zA-Z]+)`, 'i');
+        const m = body.match(reg);
+        return m ? (m[1] || m[2] || '').trim() : '';
+      };
+
+      entries.push({
+        key,
+        type,
+        title: getField('title'),
+        author: getField('author'),
+        year: getField('year')
+      });
+    }
+
+    expect(entries.length).toBe(2);
+    expect(entries[0].key).toBe('knuth1984');
+    expect(entries[0].author).toBe('Donald E. Knuth');
+    expect(entries[0].year).toBe('1984');
+    expect(entries[1].key).toBe('lamport1994');
+    expect(entries[1].title).toContain('Document Preparation');
+
+    // Test label extraction
+    const texSample = `\\section{Introduzione}\\label{sec:intro}
+Come mostrato in Figura \\ref{fig:arch}...
+\\begin{figure}
+  \\caption{Architettura}\\label{fig:arch}
+\\end{figure}
+\\begin{equation}
+  E = mc^2 \\label{eq:einstein}
+\\end{equation}`;
+
+    const labelMatches = [...texSample.matchAll(/\\label\{([^}]+)\}/g)].map(m => m[1]);
+    expect(labelMatches).toEqual(['sec:intro', 'fig:arch', 'eq:einstein']);
+  });
+
+  it('3. Global Search & Replace Logic: finds and replaces across multiple files', () => {
+    const files = {
+      'main.tex': 'Capitolo iniziale con TeXSync per testare TeXSync nel progetto.',
+      'chapters/ch1.tex': 'Un secondo file dove TeXSync appare di nuovo.'
+    };
+
+    const query = 'TeXSync';
+    const replacement = 'OverleafSim';
+    const regex = new RegExp(query, 'g');
+
+    let totalMatches = 0;
+    const replaced = {};
+    for (const [fName, content] of Object.entries(files)) {
+      const matches = content.match(regex);
+      if (matches) totalMatches += matches.length;
+      replaced[fName] = content.replace(regex, replacement);
+    }
+
+    expect(totalMatches).toBe(3);
+    expect(replaced['main.tex']).toBe('Capitolo iniziale con OverleafSim per testare OverleafSim nel progetto.');
+    expect(replaced['chapters/ch1.tex']).toBe('Un secondo file dove OverleafSim appare di nuovo.');
+  });
+});

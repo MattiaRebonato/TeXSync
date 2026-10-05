@@ -33,7 +33,8 @@ const state = {
   errorDecorations: [],
   mathPreviewEnabled: true,
   vimEnabled: localStorage.getItem('texsync_vim_mode') === 'true',
-  vimMode: null
+  vimMode: null,
+  mobileView: 'editor'
 };
 
 function getRandomColor() {
@@ -44,14 +45,15 @@ function getRandomColor() {
 // DOM Elements
 const projectTitle = document.getElementById('project-title');
 const syncIndicator = document.getElementById('sync-indicator');
-const selectMainDoc = document.getElementById('select-main-doc');
-const selectTopbarCompiler = document.getElementById('select-topbar-compiler');
+const selectMainDoc = document.getElementById('select-main-doc') || document.getElementById('drawer-main-file');
+const selectTopbarCompiler = document.getElementById('select-topbar-compiler') || document.getElementById('drawer-compiler-engine');
 const btnRecompile = document.getElementById('btn-recompile');
 const compileErrorBadge = document.getElementById('compile-error-badge');
-const chkAutocompile = document.getElementById('chk-autocompile');
+const chkAutocompile = document.getElementById('chk-autocompile') || document.getElementById('drawer-chk-autocompile');
 const collaboratorAvatars = document.getElementById('collaborator-avatars');
 const btnShare = document.getElementById('btn-share');
-const btnDownloadPdf = document.getElementById('btn-download-pdf');
+const btnDownloadPdf = document.getElementById('btn-download-pdf') || document.getElementById('drawer-btn-pdf');
+const btnSettingsGear = document.getElementById('btn-settings-gear');
 const fileTree = document.getElementById('file-tree');
 const sidebar = document.getElementById('sidebar');
 const btnCollapseSidebar = document.getElementById('btn-collapse-sidebar');
@@ -90,7 +92,7 @@ const shareModal = document.getElementById('share-modal');
 const btnCloseModal = document.getElementById('btn-close-modal');
 
 // Shortcuts & Formula Preview DOM Elements
-const btnShortcuts = document.getElementById('btn-shortcuts');
+const btnShortcuts = document.getElementById('btn-shortcuts') || document.getElementById('drawer-btn-shortcuts');
 const shortcutsModal = document.getElementById('shortcuts-modal');
 const btnCloseShortcuts = document.getElementById('btn-close-shortcuts');
 const btnPasteImage = document.getElementById('btn-paste-image');
@@ -117,6 +119,18 @@ const drawerFileCount = document.getElementById('drawer-file-count');
 const drawerBtnPdf = document.getElementById('drawer-btn-pdf');
 const drawerBtnZip = document.getElementById('drawer-btn-zip');
 const drawerBtnClean = document.getElementById('drawer-btn-clean');
+const drawerBtnShortcuts = document.getElementById('drawer-btn-shortcuts');
+const drawerBtnGit = document.getElementById('drawer-btn-git');
+const drawerBtnShutdown = document.getElementById('drawer-btn-shutdown');
+
+// Mobile Navigation Elements
+const mobileNavBar = document.getElementById('mobile-nav-bar');
+const mobileBtnFiles = document.getElementById('mobile-btn-files');
+const mobileTabEditor = document.getElementById('mobile-tab-editor');
+const mobileTabPreview = document.getElementById('mobile-tab-preview');
+const mobilePdfDot = document.getElementById('mobile-pdf-dot');
+const mobileBtnMenu = document.getElementById('mobile-btn-menu');
+const sidebarBackdrop = document.getElementById('sidebar-backdrop');
 
 // Toast Notification System
 function showToast(message, isError = false) {
@@ -132,15 +146,19 @@ function showToast(message, isError = false) {
 }
 
 // Init Header
-projectTitle.textContent = state.roomName;
-btnDownloadPdf.href = `/api/pdf/${encodeURIComponent(state.roomName)}`;
+if (projectTitle) projectTitle.textContent = state.roomName;
+if (btnDownloadPdf && btnDownloadPdf.tagName === 'A') {
+  btnDownloadPdf.href = `/api/pdf/${encodeURIComponent(state.roomName)}`;
+}
 
-projectTitle.addEventListener('blur', () => {
-  const newName = projectTitle.textContent.trim();
-  if (newName && newName !== state.roomName) {
-    window.location.search = `?room=${encodeURIComponent(newName)}`;
-  }
-});
+if (projectTitle) {
+  projectTitle.addEventListener('blur', () => {
+    const newName = projectTitle.textContent.trim();
+    if (newName && newName !== state.roomName) {
+      window.location.search = `?room=${encodeURIComponent(newName)}`;
+    }
+  });
+}
 
 // Setup Awareness & Shared Maps
 state.awareness = new Awareness(state.doc);
@@ -196,12 +214,114 @@ function getFileIcon(filename) {
     case 'jpeg':
     case 'svg':
     case 'gif':
+    case 'webp':
+    case 'bmp':
       return `<svg class="tree-icon icon-img" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>`;
     case 'pdf':
       return `<svg class="tree-icon icon-pdf" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><text x="7" y="18" font-size="7" font-weight="bold" fill="currentColor">PDF</text></svg>`;
     default:
       return `<svg class="tree-icon icon-txt" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`;
   }
+}
+
+// ================= LaTeX Automatic Code Formatter & Beautifier =================
+function formatLatexCode(code, indentSize = 2) {
+  if (!code) return '';
+  const lines = code.split(/\r?\n/);
+  const indentStep = ' '.repeat(indentSize);
+  let currentIndent = 0;
+  let inVerbatim = false;
+  let verbatimEnv = '';
+
+  const nonIndentingEnvs = new Set(['document']);
+  const formattedLines = [];
+  let prevLineWasEmpty = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    // Verbatim environments
+    if (inVerbatim) {
+      formattedLines.push(rawLine.trimEnd());
+      if (trimmed.includes(`\\end{${verbatimEnv}}`)) {
+        inVerbatim = false;
+        verbatimEnv = '';
+      }
+      prevLineWasEmpty = false;
+      continue;
+    }
+
+    const verbMatch = trimmed.match(/\\begin\{(verbatim\*?|lstlisting\*?|minted\*?|filecontents\*?)\}/);
+    if (verbMatch) {
+      inVerbatim = true;
+      verbatimEnv = verbMatch[1];
+      formattedLines.push(indentStep.repeat(currentIndent) + trimmed);
+      prevLineWasEmpty = false;
+      continue;
+    }
+
+    // Collapse consecutive empty lines
+    if (!trimmed) {
+      if (!prevLineWasEmpty) {
+        formattedLines.push('');
+        prevLineWasEmpty = true;
+      }
+      continue;
+    }
+    prevLineWasEmpty = false;
+
+    // Check if line closes an environment or block
+    const endMatch = trimmed.match(/^\\end\{([^}]+)\}/);
+    const startsWithClosingBrace = trimmed.startsWith('}');
+
+    if (endMatch) {
+      const envName = endMatch[1];
+      if (!nonIndentingEnvs.has(envName)) {
+        currentIndent = Math.max(0, currentIndent - 1);
+      }
+    } else if (startsWithClosingBrace) {
+      currentIndent = Math.max(0, currentIndent - 1);
+    }
+
+    formattedLines.push(indentStep.repeat(currentIndent) + trimmed);
+
+    // Check if line opens an environment or block
+    const beginMatch = trimmed.match(/\\begin\{([^}]+)\}/);
+    const endsWithOpenBrace = trimmed.endsWith('{') && !trimmed.endsWith('\\{');
+
+    if (beginMatch && !trimmed.includes(`\\end{${beginMatch[1]}}`)) {
+      const envName = beginMatch[1];
+      if (!nonIndentingEnvs.has(envName)) {
+        currentIndent++;
+      }
+    } else if (endsWithOpenBrace) {
+      currentIndent++;
+    }
+  }
+
+  return formattedLines.join('\n');
+}
+
+function executeFormatDocument() {
+  if (!state.editor) return;
+  const model = state.editor.getModel();
+  if (!model) return;
+
+  const currentText = model.getValue();
+  const formatted = formatLatexCode(currentText);
+
+  if (currentText === formatted) {
+    showToast('Documento già formattato.');
+    return;
+  }
+
+  const fullRange = model.getFullModelRange();
+  state.editor.executeEdits('format-latex', [{
+    range: fullRange,
+    text: formatted
+  }]);
+  showToast('✨ Codice LaTeX formattato con successo!');
 }
 
 // Setup Monaco Editor with Overleaf LaTeX Pro Theme & Typography
@@ -389,6 +509,7 @@ function initMonaco() {
     });
 
     registerLatexSnippets();
+    registerDynamicRefCiteProvider();
 
     state.editor = window.monaco.editor.create(container, {
       value: '% Inizia a scrivere in LaTeX...',
@@ -517,8 +638,14 @@ function initMonaco() {
       setTimeout(updateMathPreview, 50);
     });
 
-    // 8. Ctrl+Shift+F: Frazione \frac{a}{b}
+    // 8. Ctrl+Shift+F & Ctrl+H: Cerca e Sostituisci nel Progetto
     state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyMod.Shift | window.monaco.KeyCode.KeyF, () => {
+      openGlobalSearchModal();
+    });
+    state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyCode.KeyH, () => {
+      openGlobalSearchModal();
+    });
+    state.editor.addCommand(window.monaco.KeyMod.Alt | window.monaco.KeyCode.KeyF, () => {
       insertOrWrap('\\frac{', '}{denominatore}', 'numeratore');
       setTimeout(updateMathPreview, 50);
     });
@@ -568,6 +695,34 @@ function initMonaco() {
     // 17. F1: Apri Modale Scorciatoie da tastiera
     state.editor.addCommand(window.monaco.KeyCode.F1, () => {
       openShortcutsModal();
+    });
+
+    // 18. Shift+Alt+F: Formatta documento LaTeX
+    state.editor.addCommand(window.monaco.KeyMod.Shift | window.monaco.KeyMod.Alt | window.monaco.KeyCode.KeyF, () => {
+      executeFormatDocument();
+    });
+
+    // Monaco Document Formatting Providers
+    window.monaco.languages.registerDocumentFormattingEditProvider('latex', {
+      provideDocumentFormattingEdits: (model) => {
+        const text = model.getValue();
+        const formatted = formatLatexCode(text);
+        return [{
+          range: model.getFullModelRange(),
+          text: formatted
+        }];
+      }
+    });
+
+    window.monaco.languages.registerDocumentRangeFormattingEditProvider('latex', {
+      provideDocumentRangeFormattingEdits: (model, range) => {
+        const text = model.getValueInRange(range);
+        const formatted = formatLatexCode(text);
+        return [{
+          range: range,
+          text: formatted
+        }];
+      }
     });
 
     // Monaco Hover Provider for LaTeX Formulas
@@ -1624,11 +1779,89 @@ function createFile(filePath) {
   }
 }
 
+function isImageFile(filePath) {
+  return /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(filePath || '');
+}
+
+function loadImagePreview(filePath) {
+  const imgElem = document.getElementById('image-preview-img');
+  const nameElem = document.getElementById('image-preview-name');
+  const dimElem = document.getElementById('image-preview-dim');
+  const copyBtn = document.getElementById('btn-copy-latex-img');
+  const downloadLink = document.getElementById('btn-download-img');
+
+  if (nameElem) nameElem.textContent = filePath;
+  if (dimElem) dimElem.textContent = 'Caricamento dimensioni...';
+
+  let src = `/api/file/${encodeURIComponent(state.roomName)}/${encodeURI(filePath)}?t=${Date.now()}`;
+  if (state.filesMap) {
+    const entry = state.filesMap.get(filePath);
+    if (entry && entry.data) {
+      const ext = filePath.split('.').pop().toLowerCase();
+      const mime = ext === 'svg' ? 'image/svg+xml' : `image/${ext}`;
+      src = `data:${mime};base64,${entry.data}`;
+    }
+  }
+
+  if (imgElem) {
+    imgElem.onload = () => {
+      if (dimElem) dimElem.textContent = `${imgElem.naturalWidth} × ${imgElem.naturalHeight} px`;
+    };
+    imgElem.onerror = () => {
+      if (dimElem) dimElem.textContent = 'File immagine salvato sul disco del progetto';
+    };
+    imgElem.src = src;
+  }
+
+  if (copyBtn) {
+    copyBtn.onclick = (e) => {
+      e.stopPropagation();
+      const cleanLabel = filePath.split('/').pop().replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const snippet = `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${filePath}}\n  \\caption{Didascalia}\n  \\label{fig:${cleanLabel}}\n\\end{figure}\n`;
+      navigator.clipboard.writeText(snippet).then(() => {
+        showToast('Snippet \\includegraphics copiato negli appunti!');
+      });
+    };
+  }
+
+  if (downloadLink) {
+    downloadLink.href = src;
+    downloadLink.download = filePath.split('/').pop();
+  }
+}
+
 function selectFile(filePath) {
   state.currentFile = filePath;
   currentOpenFile.textContent = filePath;
   renderFileTree();
-  loadFileIntoEditor(filePath);
+
+  const imgContainer = document.getElementById('image-preview-container');
+  const monacoContainer = document.getElementById('monaco-container');
+  const fallbackEditor = document.getElementById('fallback-editor');
+  const btnFormat = document.getElementById('btn-format-code');
+
+  if (isImageFile(filePath)) {
+    if (monacoContainer) monacoContainer.style.display = 'none';
+    if (fallbackEditor) fallbackEditor.style.display = 'none';
+    if (btnFormat) btnFormat.style.display = 'none';
+    if (imgContainer) {
+      imgContainer.classList.remove('hidden');
+      loadImagePreview(filePath);
+    }
+  } else {
+    if (imgContainer) imgContainer.classList.add('hidden');
+    if (monacoContainer) monacoContainer.style.display = 'block';
+    if (btnFormat) btnFormat.style.display = 'inline-flex';
+    loadFileIntoEditor(filePath);
+    setTimeout(() => {
+      state.editor?.layout();
+    }, 40);
+  }
+
+  if (window.innerWidth <= 768) {
+    toggleSidebar(false);
+    switchMobileView('editor');
+  }
 }
 
 function loadFileIntoEditor(filePath) {
@@ -1679,6 +1912,10 @@ async function triggerCompile(showSuccessTab = true) {
   const targetMain = state.mainFile || 'main.tex';
   const targetEngine = state.compilerEngine || 'latexmk';
 
+  // Capture current editor cursor position and file to sync PDF after compile
+  const activeEditorFile = state.currentFile;
+  const activeCursorPos = state.editor ? state.editor.getPosition() : null;
+
   try {
     const res = await fetch(`/api/compile/${encodeURIComponent(state.roomName)}`, {
       method: 'POST',
@@ -1695,7 +1932,7 @@ async function triggerCompile(showSuccessTab = true) {
 
     if (data.success && data.pdfUrl) {
       emptyPdfState.style.display = 'none';
-      renderPdfDocument(data.pdfUrl);
+      await renderPdfDocument(data.pdfUrl);
       btnDownloadPdf.href = data.pdfUrl;
 
       if (pdfDestPath && data.pdfLocation) {
@@ -1719,6 +1956,17 @@ async function triggerCompile(showSuccessTab = true) {
 
       if (showSuccessTab) {
         switchPreviewTab('pdf-view');
+      }
+
+      if (window.innerWidth <= 768 && state.mobileView !== 'preview') {
+        if (mobilePdfDot) mobilePdfDot.classList.remove('hidden');
+      }
+
+      // Sposta la visualizzazione del PDF sulla posizione della modifica nel sorgente (Forward SyncTeX)
+      if (activeEditorFile && activeCursorPos) {
+        setTimeout(() => {
+          syncPdfToEditorPosition(activeEditorFile, activeCursorPos.lineNumber, activeCursorPos.column);
+        }, 150);
       }
     } else {
       const errCount = data.errors?.length || 1;
@@ -1750,30 +1998,293 @@ async function triggerCompile(showSuccessTab = true) {
   }
 }
 
+// ================= LaTeX Error Diagnosis & Quick Fix Engine =================
+function diagnoseLatexError(err) {
+  const msg = (err.message || '').toLowerCase();
+  const rawMsg = err.message || '';
+  const snippet = err.errorSnippet || '';
+  const line = err.line || 1;
+
+  // 1. Undefined control sequence
+  if (msg.includes('undefined control sequence') || snippet.includes('undefined control sequence')) {
+    let commandMatch = snippet.match(/\\([a-zA-Z]+)/) || rawMsg.match(/\\([a-zA-Z]+)/);
+    let cmd = commandMatch ? commandMatch[1] : '';
+
+    const packageMap = {
+      'eqref': 'amsmath',
+      'text': 'amsmath',
+      'align': 'amsmath',
+      'bmatrix': 'amsmath',
+      'pmatrix': 'amsmath',
+      'DeclareMathOperator': 'amsmath',
+      'iint': 'amsmath',
+      'iiint': 'amsmath',
+      'includegraphics': 'graphicx',
+      'rotatebox': 'graphicx',
+      'resizebox': 'graphicx',
+      'url': 'hyperref',
+      'href': 'hyperref',
+      'hypersetup': 'hyperref',
+      'color': 'xcolor',
+      'textcolor': 'xcolor',
+      'definecolor': 'xcolor',
+      'colorbox': 'xcolor',
+      'mathbb': 'amssymb',
+      'mathbbm': 'bbm',
+      'mathscr': 'mathrsfs',
+      'toprule': 'booktabs',
+      'midrule': 'booktabs',
+      'bottomrule': 'booktabs',
+      'cancel': 'cancel',
+      'multirow': 'multirow',
+      'geometry': 'geometry',
+      'blindtext': 'blindtext',
+      'lipsum': 'lipsum',
+      'subcaption': 'subcaption',
+      'captionof': 'caption'
+    };
+
+    const suggestedPackage = cmd ? packageMap[cmd] : null;
+
+    if (suggestedPackage) {
+      return {
+        title: `Comando non riconosciuto: \\${cmd}`,
+        explanation: `Il comando <code>\\${cmd}</code> richiede il pacchetto LaTeX <code>${suggestedPackage}</code>.`,
+        cause: `Nel preambolo manca l'istruzione <code>\\usepackage{${suggestedPackage}}</code>.`,
+        suggestion: `Aggiungi <code>\\usepackage{${suggestedPackage}}</code> prima di <code>\\begin{document}</code>.`,
+        fix: {
+          label: `Aggiungi \\usepackage{${suggestedPackage}}`,
+          apply: () => addPackageToPreamble(suggestedPackage)
+        }
+      };
+    }
+
+    return {
+      title: 'Comando non definito (Undefined control sequence)',
+      explanation: 'LaTeX ha trovato un comando non riconosciuto o un refuso di digitazione.',
+      cause: 'Il comando potrebbe essere scritto con lettere errate oppure richiede un pacchetto non ancora importato.',
+      suggestion: `Verifica la riga ${line} e correggi il nome del comando o importa il pacchetto necessario con <code>\\usepackage{...}</code>.`
+    };
+  }
+
+  // 2. Missing $ inserted
+  if (msg.includes('missing $ inserted') || msg.includes('extra }, or forgotten $')) {
+    return {
+      title: 'Carattere speciale o formula non racchiusa in $...$',
+      explanation: 'I caratteri speciali come <code>_</code> (trattino basso) o i simboli matematici possono essere usati solo dentro la modalità matematica.',
+      cause: 'Probabilmente hai scritto un nome di file con trattino basso (es. <code>mio_file.png</code>) o un simbolo matematico senza il simbolo del dollaro.',
+      suggestion: 'Se è testo normale, usa <code>\\_</code> invece di <code>_</code>. Se è matematica, racchiudila tra <code>$...$</code>.',
+      fix: {
+        label: 'Sostituisci _ con \\_ nella riga',
+        apply: () => escapeUnderscoresOnLine(line)
+      }
+    };
+  }
+
+  // 3. File not found
+  if (msg.includes('file') && msg.includes('not found')) {
+    const fileMatch = rawMsg.match(/File ['`"]?([^'`"]+)['`"]? not found/i);
+    const missingName = fileMatch ? fileMatch[1] : '';
+    return {
+      title: `File non trovato${missingName ? ': ' + missingName : ''}`,
+      explanation: `LaTeX ha provato a caricare il file <code>${missingName || 'richiesto'}</code> ma non esiste nel percorso specificato.`,
+      cause: 'Il file immagine o pacchetto non è presente nella cartella del progetto o il percorso relativo non è corretto.',
+      suggestion: 'Assicurati che il file si trovi nell\'albero dei file (es. nella cartella <code>figures/</code>) e controlla maiuscole/minuscole.'
+    };
+  }
+
+  // 4. Environment mismatch
+  if (msg.includes('ended by') || (msg.includes('\\begin') && msg.includes('\\end'))) {
+    const envMatch = rawMsg.match(/\\begin\{([^}]+)\} on input line \d+ ended by \\end\{([^}]+)\}/i);
+    if (envMatch) {
+      const [_, openEnv, closeEnv] = envMatch;
+      return {
+        title: `Ambiente non chiuso correttamente (${openEnv} ≠ ${closeEnv})`,
+        explanation: `L'ambiente aperto con <code>\\begin{${openEnv}}</code> è stato chiuso con <code>\\end{${closeEnv}}</code>.`,
+        cause: 'I nomi di apertura e chiusura dell\'ambiente non coincidono.',
+        suggestion: `Sostituisci <code>\\end{${closeEnv}}</code> con <code>\\end{${openEnv}}</code> alla riga ${line}.`,
+        fix: {
+          label: `Correggi in \\end{${openEnv}}`,
+          apply: () => replaceOnLine(line, `\\end{${closeEnv}}`, `\\end{${openEnv}}`)
+        }
+      };
+    }
+  }
+
+  // 5. Paragraph ended before ... was complete
+  if (msg.includes('paragraph ended before') || msg.includes('runaway argument')) {
+    return {
+      title: 'Riga vuota dentro un comando (Runaway Argument)',
+      explanation: 'È stata inserita una riga vuota all\'interno dell\'argomento di un comando che non supporta a capo (es. \\section, \\textbf, \\caption).',
+      cause: 'Manca la parentesi graffa di chiusura <code>}</code> prima dell\'a capo.',
+      suggestion: `Controlla la riga ${line} e verifica che le parentesi graffe siano chiuse prima di andare a capo.`
+    };
+  }
+
+  // 6. Lonely item
+  if (msg.includes('lonely \\item') || msg.includes('command \\item invalid in math mode') || msg.includes('item')) {
+    return {
+      title: 'Comando \\item fuori da un elenco',
+      explanation: 'Il comando <code>\\item</code> può essere utilizzato solo dentro un elenco puntato o numerato.',
+      cause: 'Manca l\'ambiente contenitore <code>\\begin{itemize}</code> o <code>\\begin{enumerate}</code>.',
+      suggestion: 'Racchiudi gli elementi all\'interno di <code>\\begin{itemize} ... \\end{itemize}</code>.'
+    };
+  }
+
+  // Default diagnosis
+  return {
+    title: 'Errore di sintassi o compilazione LaTeX',
+    explanation: 'Il compilatore ha riscontrato un problema di formattazione o una direttiva non valida.',
+    cause: 'Sintassi LaTeX non corretta, pacchetti mancanti o delimitatori non bilanciati.',
+    suggestion: `Fai clic sulla card per posizionare il cursore direttamente alla riga ${line} nell'editor.`
+  };
+}
+
+function addPackageToPreamble(packageName) {
+  if (!state.editor) return;
+  const model = state.editor.getModel();
+  if (!model) return;
+
+  const content = model.getValue();
+  if (content.includes(`\\usepackage{${packageName}}`) || content.includes(`\\usepackage[${packageName}]`)) {
+    showToast(`Il pacchetto ${packageName} è già presente nel documento.`);
+    return;
+  }
+
+  const docMatch = content.match(/\\begin\{document\}/);
+  if (docMatch) {
+    const pos = model.getPositionAt(docMatch.index);
+    model.pushEditOperations([], [{
+      range: new state.monaco.Range(pos.lineNumber, 1, pos.lineNumber, 1),
+      text: `\\usepackage{${packageName}}\n`
+    }], () => null);
+  } else {
+    model.pushEditOperations([], [{
+      range: new state.monaco.Range(1, 1, 1, 1),
+      text: `\\usepackage{${packageName}}\n`
+    }], () => null);
+  }
+
+  showToast(`✅ Aggiunto \\usepackage{${packageName}} nel preambolo!`);
+  triggerCompile(true);
+}
+
+function escapeUnderscoresOnLine(lineNumber) {
+  if (!state.editor) return;
+  const model = state.editor.getModel();
+  if (!model || lineNumber < 1 || lineNumber > model.getLineCount()) return;
+
+  const lineContent = model.getLineContent(lineNumber);
+  const updated = lineContent.replace(/(?<!\\)_/g, '\\_');
+  if (updated === lineContent) {
+    showToast('Nessun carattere _ da correggere su questa riga.');
+    return;
+  }
+
+  model.pushEditOperations([], [{
+    range: new state.monaco.Range(lineNumber, 1, lineNumber, lineContent.length + 1),
+    text: updated
+  }], () => null);
+
+  showToast(`✅ Trattini bassi convertiti in \\_ alla riga ${lineNumber}!`);
+  triggerCompile(true);
+}
+
+function replaceOnLine(lineNumber, targetStr, replacementStr) {
+  if (!state.editor) return;
+  const model = state.editor.getModel();
+  if (!model || lineNumber < 1 || lineNumber > model.getLineCount()) return;
+
+  const lineContent = model.getLineContent(lineNumber);
+  if (!lineContent.includes(targetStr)) {
+    showToast(`Testo "${targetStr}" non trovato alla riga ${lineNumber}.`);
+    return;
+  }
+
+  const updated = lineContent.replace(targetStr, replacementStr);
+  model.pushEditOperations([], [{
+    range: new state.monaco.Range(lineNumber, 1, lineNumber, lineContent.length + 1),
+    text: updated
+  }], () => null);
+
+  showToast(`✅ Corretto in "${replacementStr}"!`);
+  triggerCompile(true);
+}
+
 function renderErrorCards(errors) {
   errorsList.innerHTML = '';
   if (errors.length === 0) {
-    errorsList.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">Nessun errore rilevato.</div>';
+    errorsList.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:8px 0;">Nessun errore rilevato.</div>';
     return;
   }
 
   errors.forEach((err) => {
     const card = document.createElement('div');
     card.className = 'error-card';
+
+    const diag = diagnoseLatexError(err);
+
     card.innerHTML = `
-      <div class="error-card-title">
-        <span>Riga ${err.line} (${err.file})</span>
-        <span>Errore LaTeX</span>
+      <div class="error-card-header">
+        <div class="error-card-title">
+          <span class="error-line-badge">Riga ${err.line || '?'}</span>
+          <span class="error-file-badge">${escapeHtml(err.file || 'sorgente')}</span>
+        </div>
+        <button class="btn-error-assist" title="Spiegazione e Soluzione Guidata">
+          💡 Risolvi
+        </button>
       </div>
       <div class="error-card-msg">${escapeHtml(err.message)}</div>
+      ${err.errorSnippet ? `<pre class="error-card-snippet">${escapeHtml(err.errorSnippet)}</pre>` : ''}
+      <div class="error-assist-panel hidden">
+        <div class="assist-section">
+          <span class="assist-label">🔍 ${escapeHtml(diag.title)}</span>
+          <span class="assist-text">${diag.explanation}</span>
+        </div>
+        <div class="assist-section">
+          <span class="assist-label">🎯 Causa</span>
+          <span class="assist-text">${diag.cause}</span>
+        </div>
+        <div class="assist-section">
+          <span class="assist-label">🛠️ Soluzione</span>
+          <span class="assist-text">${diag.suggestion}</span>
+        </div>
+        ${diag.fix ? `
+          <button class="btn-quick-fix">
+            ⚡ ${escapeHtml(diag.fix.label)}
+          </button>
+        ` : ''}
+      </div>
     `;
-    card.addEventListener('click', () => {
+
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-error-assist') || e.target.closest('.btn-quick-fix')) return;
       if (state.editor && err.line) {
         state.editor.revealLineInCenter(err.line);
         state.editor.setPosition({ lineNumber: err.line, column: 1 });
         state.editor.focus();
+        if (window.innerWidth <= 768) {
+          switchMobileView('editor');
+        }
       }
     });
+
+    const btnAssist = card.querySelector('.btn-error-assist');
+    const assistPanel = card.querySelector('.error-assist-panel');
+    btnAssist.addEventListener('click', (e) => {
+      e.stopPropagation();
+      assistPanel.classList.toggle('hidden');
+      btnAssist.textContent = assistPanel.classList.contains('hidden') ? '💡 Risolvi' : '▲ Chiudi';
+    });
+
+    const btnFix = card.querySelector('.btn-quick-fix');
+    if (btnFix && diag.fix) {
+      btnFix.addEventListener('click', (e) => {
+        e.stopPropagation();
+        diag.fix.apply();
+      });
+    }
+
     errorsList.appendChild(card);
   });
 }
@@ -1926,6 +2437,34 @@ function highlightLineTemporarily(lineNumber) {
   }, 2400);
 }
 
+// Helper to find the matching project file in filesMap for SyncTeX
+function findMatchingProjectFile(serverFile) {
+  if (!state.filesMap || !serverFile) return null;
+  const cleanServer = serverFile.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '').toLowerCase();
+
+  // 1. Direct match
+  for (const key of state.filesMap.keys()) {
+    const cleanKey = key.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '').toLowerCase();
+    if (cleanKey === cleanServer) return key;
+  }
+
+  // 2. Suffix match (e.g. server returned 'sections/intro.tex' and key is 'sections/intro.tex' or vice-versa)
+  for (const key of state.filesMap.keys()) {
+    const cleanKey = key.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '').toLowerCase();
+    if (cleanKey.endsWith('/' + cleanServer) || cleanServer.endsWith('/' + cleanKey)) return key;
+  }
+
+  // 3. Basename match (e.g. 'intro.tex' matches 'sections/intro.tex')
+  const serverBase = cleanServer.split('/').pop();
+  for (const key of state.filesMap.keys()) {
+    const keyBase = key.split('/').pop().toLowerCase();
+    if (keyBase === serverBase) return key;
+  }
+
+  return null;
+}
+
+// Backward SyncTeX (PDF Double-Click -> Editor File & Line)
 async function handlePdfSyncTeX(page, ptX, ptY, clientX, clientY) {
   showSyncRipple(clientX, clientY);
   try {
@@ -1936,21 +2475,30 @@ async function handlePdfSyncTeX(page, ptX, ptY, clientX, clientY) {
     });
     const data = await res.json();
     if (data.success && data.file && data.line) {
-      // 1. If targeting a different file than open one, open it
-      if (state.currentFile !== data.file) {
-        if (state.filesMap && state.filesMap.has(data.file)) {
-          await selectFile(data.file);
+      const matchedFile = findMatchingProjectFile(data.file) || data.file;
+
+      // 1. If targeting a different file than open one, open it and expand folders
+      if (state.currentFile !== matchedFile) {
+        const parts = matchedFile.split('/');
+        if (parts.length > 1) {
+          for (let i = 1; i < parts.length; i++) {
+            state.expandedFolders.add(parts.slice(0, i).join('/'));
+          }
         }
+        selectFile(matchedFile);
       }
 
       // 2. Position cursor and scroll into center
-      if (state.editor) {
-        state.editor.revealLineInCenter(data.line);
-        state.editor.setPosition({ lineNumber: data.line, column: data.column || 1 });
-        state.editor.focus();
-        highlightLineTemporarily(data.line);
-      }
-      showToast(`🎯 SyncTeX: ${data.file} riga ${data.line}`);
+      setTimeout(() => {
+        if (state.editor) {
+          state.editor.revealLineInCenter(data.line);
+          state.editor.setPosition({ lineNumber: data.line, column: data.column || 1 });
+          state.editor.focus();
+          highlightLineTemporarily(data.line);
+        }
+      }, 60);
+
+      showToast(`🎯 SyncTeX: ${matchedFile} riga ${data.line}`);
     } else {
       showToast(data.message || 'Nessun punto LaTeX trovato.', true);
     }
@@ -1958,6 +2506,64 @@ async function handlePdfSyncTeX(page, ptX, ptY, clientX, clientY) {
     console.error('SyncTeX error:', err);
     showToast('Errore SyncTeX: ' + err.message, true);
   }
+}
+
+// ================= Forward SyncTeX (Editor Line -> PDF Page & Position) =================
+async function syncPdfToEditorPosition(file, line, column = 1) {
+  if (!file || !line) return;
+  try {
+    const res = await fetch(`/api/synctex/forward/${encodeURIComponent(state.roomName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file, line, column })
+    });
+    const data = await res.json();
+    if (!data.success || !data.page) return;
+
+    const container = document.getElementById('pdf-container');
+    if (!container) return;
+
+    // Locate the target page wrapper in the PDF viewer
+    const pageWrapper = container.querySelector(`.pdf-page-wrapper[data-page-number="${data.page}"]`);
+    if (!pageWrapper) return;
+
+    const zoomScale = (state.zoomLevel || 100) / 100;
+    const ptY = data.y || 72;
+    const ptX = data.x || 72;
+
+    // Scroll smoothly to center the target area in view
+    const targetScrollTop = pageWrapper.offsetTop + (ptY * zoomScale) - (container.clientHeight / 3);
+    container.scrollTo({
+      top: Math.max(0, targetScrollTop),
+      behavior: 'smooth'
+    });
+
+    // Pulse highlight marker at exact location
+    showForwardHighlight(pageWrapper, ptX * zoomScale, ptY * zoomScale);
+  } catch (err) {
+    console.warn('[SyncTeX Forward] Notice:', err.message);
+  }
+}
+
+function showForwardHighlight(pageWrapper, x, y) {
+  pageWrapper.querySelectorAll('.pdf-forward-indicator, .pdf-forward-line').forEach(el => el.remove());
+
+  const indicator = document.createElement('div');
+  indicator.className = 'pdf-forward-indicator';
+  indicator.style.left = `${Math.round(x)}px`;
+  indicator.style.top = `${Math.round(y)}px`;
+
+  const line = document.createElement('div');
+  line.className = 'pdf-forward-line';
+  line.style.top = `${Math.round(y)}px`;
+
+  pageWrapper.appendChild(line);
+  pageWrapper.appendChild(indicator);
+
+  setTimeout(() => {
+    indicator.remove();
+    line.remove();
+  }, 2200);
 }
 
 async function checkExistingPdf() {
@@ -1991,22 +2597,36 @@ function switchPreviewTab(targetView) {
   });
 }
 
-chkAutocompile.addEventListener('change', () => {
-  state.autoCompile = chkAutocompile.checked;
-});
+if (chkAutocompile) {
+  chkAutocompile.addEventListener('change', () => {
+    state.autoCompile = chkAutocompile.checked;
+    if (drawerChkAutocompile) drawerChkAutocompile.checked = chkAutocompile.checked;
+  });
+}
 
-btnRecompile.addEventListener('click', () => triggerCompile(true));
-compileErrorBadge.addEventListener('click', () => switchPreviewTab('logs-view'));
+if (btnRecompile) btnRecompile.addEventListener('click', () => triggerCompile(true));
+if (compileErrorBadge) {
+  compileErrorBadge.addEventListener('click', () => {
+    switchPreviewTab('logs-view');
+    if (window.innerWidth <= 768) {
+      switchMobileView('preview');
+    }
+  });
+}
 
-btnZoomIn.addEventListener('click', () => {
-  state.zoomLevel = Math.min(200, state.zoomLevel + 20);
-  applyPdfZoom();
-});
+if (btnZoomIn) {
+  btnZoomIn.addEventListener('click', () => {
+    state.zoomLevel = Math.min(200, state.zoomLevel + 20);
+    applyPdfZoom();
+  });
+}
 
-btnZoomOut.addEventListener('click', () => {
-  state.zoomLevel = Math.max(60, state.zoomLevel - 20);
-  applyPdfZoom();
-});
+if (btnZoomOut) {
+  btnZoomOut.addEventListener('click', () => {
+    state.zoomLevel = Math.max(60, state.zoomLevel - 20);
+    applyPdfZoom();
+  });
+}
 
 function applyPdfZoom() {
   zoomLabel.textContent = `${state.zoomLevel}%`;
@@ -2239,58 +2859,16 @@ document.getElementById('btn-copy-tailscale').addEventListener('click', () => {
   setTimeout(() => (btn.textContent = 'Copia'), 1500);
 });
 
-document.getElementById('btn-copy-lan').addEventListener('click', () => {
-  const input = document.getElementById('share-lan-link');
-  input.select();
-  navigator.clipboard.writeText(input.value);
-  const btn = document.getElementById('btn-copy-lan');
-});
-
-// ================= Project Menu & Drawer Management =================
-if (menuBtn && menuDrawer) {
-  menuBtn.addEventListener('click', () => {
-    menuDrawer.classList.toggle('hidden');
-    if (drawerOverlay) drawerOverlay.classList.toggle('hidden');
-    if (drawerFileCount) drawerFileCount.textContent = `${state.filesMap.size} file`;
-  });
-}
-
-if (btnCloseDrawer && menuDrawer) {
-  btnCloseDrawer.addEventListener('click', () => {
-    menuDrawer.classList.add('hidden');
-    if (drawerOverlay) drawerOverlay.classList.add('hidden');
-  });
-}
-
-if (drawerOverlay && menuDrawer) {
-  drawerOverlay.addEventListener('click', () => {
-    menuDrawer.classList.add('hidden');
-    drawerOverlay.classList.add('hidden');
-  });
-}
-
-if (drawerBtnPdf) {
-  drawerBtnPdf.addEventListener('click', () => {
-    window.open(`/api/pdf/${encodeURIComponent(state.roomName)}`, '_blank');
-  });
-}
-
-if (drawerBtnZip) {
-  drawerBtnZip.addEventListener('click', () => {
-    btnDownloadZip.click();
-  });
-}
-
-if (drawerBtnClean) {
-  drawerBtnClean.addEventListener('click', async () => {
-    if (!confirm('Vuoi davvero eliminare i file ausiliari (.aux, .log, .fls) e la cartella di compilazione?')) return;
-    try {
-      const res = await fetch(`/api/clean/${encodeURIComponent(state.roomName)}`, { method: 'POST' });
-      const data = await res.json();
-      showToast(data.message || 'File ausiliari eliminati!');
-    } catch (err) {
-      showToast('Errore durante la pulizia: ' + err.message, true);
+const btnCopyLan = document.getElementById('btn-copy-lan');
+if (btnCopyLan) {
+  btnCopyLan.addEventListener('click', () => {
+    const input = document.getElementById('share-lan-link');
+    if (input) {
+      input.select();
+      navigator.clipboard.writeText(input.value);
     }
+    btnCopyLan.textContent = 'Copiato!';
+    setTimeout(() => (btnCopyLan.textContent = 'Copia'), 1500);
   });
 }
 
@@ -2466,26 +3044,36 @@ const isHost =
   window.location.hostname === '127.0.0.1' ||
   window.location.hostname === '::1';
 
+const handleShutdown = async () => {
+  if (!confirm('Vuoi davvero spegnere il server TeXSync e chiudere tutti i processi attivi?')) return;
+  try {
+    const res = await fetch('/api/shutdown', { method: 'POST' });
+    const data = await res.json();
+    document.body.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#0d0e12;color:#e2e8f0;font-family:'Plus Jakarta Sans',sans-serif;text-align:center;padding:24px;">
+        <div style="font-size:54px;margin-bottom:18px;">🛑</div>
+        <h2 style="font-size:24px;font-weight:700;margin-bottom:8px;color:#10b981;">Server TeXSync arrestato con successo</h2>
+        <p style="color:#94a3b8;font-size:14px;max-width:440px;line-height:1.6;">${data.message || 'Tutti i processi e le sincronizzazioni sono stati terminati.'}<br><br>Puoi chiudere questa scheda del browser.</p>
+      </div>
+    `;
+  } catch (err) {
+    showToast('Server arrestato.');
+  }
+};
+
 if (btnShutdown) {
   if (!isHost) {
-    btnShutdown.style.display = 'none'; // Only local host can shutdown
+    btnShutdown.style.display = 'none';
   } else {
-    btnShutdown.addEventListener('click', async () => {
-      if (!confirm('Vuoi davvero spegnere il server TeXSync e chiudere tutti i processi attivi?')) return;
-      try {
-        const res = await fetch('/api/shutdown', { method: 'POST' });
-        const data = await res.json();
-        document.body.innerHTML = `
-          <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#0d0e12;color:#e2e8f0;font-family:'Plus Jakarta Sans',sans-serif;text-align:center;padding:24px;">
-            <div style="font-size:54px;margin-bottom:18px;">🛑</div>
-            <h2 style="font-size:24px;font-weight:700;margin-bottom:8px;color:#10b981;">Server TeXSync arrestato con successo</h2>
-            <p style="color:#94a3b8;font-size:14px;max-width:440px;line-height:1.6;">${data.message || 'Tutti i processi e le sincronizzazioni sono stati terminati.'}<br><br>Puoi chiudere questa scheda del browser.</p>
-          </div>
-        `;
-      } catch (err) {
-        showToast('Server arrestato.');
-      }
-    });
+    btnShutdown.addEventListener('click', handleShutdown);
+  }
+}
+
+if (drawerBtnShutdown) {
+  if (!isHost) {
+    drawerBtnShutdown.style.display = 'none';
+  } else {
+    drawerBtnShutdown.addEventListener('click', handleShutdown);
   }
 }
 
@@ -2521,49 +3109,78 @@ if (selectTopbarCompiler) {
   });
 }
 
-// Menu Drawer Toggle
-if (menuBtn && menuDrawer && drawerOverlay) {
-  menuBtn.addEventListener('click', () => {
-    populateMainDocSelects();
-    menuDrawer.classList.remove('hidden');
-    drawerOverlay.classList.remove('hidden');
-  });
+// Menu Drawer & Quick Settings Gear Toggle
+const openDrawer = () => {
+  populateMainDocSelects();
+  if (menuDrawer) menuDrawer.classList.remove('hidden');
+  if (drawerOverlay) drawerOverlay.classList.remove('hidden');
+};
 
-  const closeDrawer = () => {
-    menuDrawer.classList.add('hidden');
-    drawerOverlay.classList.add('hidden');
-  };
+const closeDrawer = () => {
+  if (menuDrawer) menuDrawer.classList.add('hidden');
+  if (drawerOverlay) drawerOverlay.classList.add('hidden');
+};
 
-  if (btnCloseDrawer) btnCloseDrawer.addEventListener('click', closeDrawer);
-  drawerOverlay.addEventListener('click', closeDrawer);
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !menuDrawer.classList.contains('hidden')) {
-      closeDrawer();
-    }
-  });
-}
+if (menuBtn) menuBtn.addEventListener('click', openDrawer);
+if (btnSettingsGear) btnSettingsGear.addEventListener('click', openDrawer);
+if (btnCloseDrawer) btnCloseDrawer.addEventListener('click', closeDrawer);
+if (drawerOverlay) drawerOverlay.addEventListener('click', closeDrawer);
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && menuDrawer && !menuDrawer.classList.contains('hidden')) {
+    closeDrawer();
+  }
+});
 
 if (drawerChkAutocompile) {
   drawerChkAutocompile.addEventListener('change', () => {
     state.autoCompile = drawerChkAutocompile.checked;
-    chkAutocompile.checked = drawerChkAutocompile.checked;
+    if (chkAutocompile) chkAutocompile.checked = drawerChkAutocompile.checked;
   });
-  chkAutocompile.addEventListener('change', () => {
-    drawerChkAutocompile.checked = chkAutocompile.checked;
+}
+
+if (drawerBtnShortcuts) {
+  drawerBtnShortcuts.addEventListener('click', () => {
+    closeDrawer();
+    if (shortcutsModal) shortcutsModal.classList.remove('hidden');
+  });
+}
+
+if (drawerBtnGit) {
+  drawerBtnGit.addEventListener('click', () => {
+    closeDrawer();
+    if (gitModal) {
+      gitModal.classList.remove('hidden');
+      refreshGitStatus();
+    }
   });
 }
 
 if (drawerBtnPdf) {
   drawerBtnPdf.addEventListener('click', () => {
-    btnDownloadPdf.click();
+    if (btnDownloadPdf) btnDownloadPdf.click();
   });
 }
 
 if (drawerBtnZip) {
   drawerBtnZip.addEventListener('click', () => {
-    btnDownloadZip.click();
+    if (btnDownloadZip) btnDownloadZip.click();
   });
 }
+
+if (drawerBtnClean) {
+  drawerBtnClean.addEventListener('click', async () => {
+    if (!confirm('Eliminare la cartella build e tutti i file ausiliari (.aux, .log, .synctex, ecc.)?')) return;
+    try {
+      const res = await fetch(`/api/clean-cache/${encodeURIComponent(state.roomName)}`, { method: 'POST' });
+      const data = await res.json();
+      showToast(data.message || 'Cache e file ausiliari puliti con successo.');
+    } catch (err) {
+      showToast('Errore durante la pulizia: ' + err.message, true);
+    }
+  });
+}
+
 
 // Watch filesMap changes
 state.filesMap.observe(() => {
@@ -2811,17 +3428,32 @@ window.addEventListener('keydown', (e) => {
 function toggleSidebar(forceState) {
   const sb = document.getElementById('sidebar');
   if (!sb) return;
-  const isCurrentlyCollapsed = sb.classList.contains('collapsed');
-  const shouldCollapse = forceState !== undefined ? !forceState : !isCurrentlyCollapsed;
+  const isMobile = window.innerWidth <= 768;
 
-  if (shouldCollapse) {
-    sb.classList.add('collapsed');
-    if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
-    if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
+  if (isMobile) {
+    const isCurrentlyOpen = sb.classList.contains('mobile-open');
+    const shouldOpen = forceState !== undefined ? forceState : !isCurrentlyOpen;
+    if (shouldOpen) {
+      sb.classList.add('mobile-open');
+      sb.classList.remove('collapsed');
+      if (sidebarBackdrop) sidebarBackdrop.classList.remove('hidden');
+    } else {
+      sb.classList.remove('mobile-open');
+      if (sidebarBackdrop) sidebarBackdrop.classList.add('hidden');
+    }
   } else {
-    sb.classList.remove('collapsed');
-    if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
-    if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
+    const isCurrentlyCollapsed = sb.classList.contains('collapsed');
+    const shouldCollapse = forceState !== undefined ? !forceState : !isCurrentlyCollapsed;
+
+    if (shouldCollapse) {
+      sb.classList.add('collapsed');
+      if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
+      if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
+    } else {
+      sb.classList.remove('collapsed');
+      if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
+      if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
+    }
   }
 
   setTimeout(() => {
@@ -2903,6 +3535,57 @@ if (btnPreviewToggleTool) {
     togglePreviewPanel();
   });
 }
+
+// ================= Mobile View Switching (Codice vs PDF) =================
+function switchMobileView(view) {
+  state.mobileView = view;
+  const workspace = document.querySelector('.workspace');
+  if (!workspace) return;
+
+  if (view === 'preview') {
+    workspace.classList.add('mobile-view-preview');
+    if (mobileTabPreview) mobileTabPreview.classList.add('active');
+    if (mobileTabEditor) mobileTabEditor.classList.remove('active');
+    if (mobilePdfDot) mobilePdfDot.classList.add('hidden');
+  } else {
+    workspace.classList.remove('mobile-view-preview');
+    if (mobileTabEditor) mobileTabEditor.classList.add('active');
+    if (mobileTabPreview) mobileTabPreview.classList.remove('active');
+    setTimeout(() => {
+      state.editor?.layout();
+    }, 60);
+  }
+}
+
+if (mobileTabEditor) {
+  mobileTabEditor.addEventListener('click', () => switchMobileView('editor'));
+}
+
+if (mobileTabPreview) {
+  mobileTabPreview.addEventListener('click', () => switchMobileView('preview'));
+}
+
+if (mobileBtnFiles) {
+  mobileBtnFiles.addEventListener('click', () => toggleSidebar(true));
+}
+
+if (mobileBtnMenu) {
+  mobileBtnMenu.addEventListener('click', () => openDrawer());
+}
+
+if (sidebarBackdrop) {
+  sidebarBackdrop.addEventListener('click', () => toggleSidebar(false));
+}
+
+// Window Resize Coordination
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 768) {
+    const sb = document.getElementById('sidebar');
+    if (sb) sb.classList.remove('mobile-open');
+    if (sidebarBackdrop) sidebarBackdrop.classList.add('hidden');
+  }
+  if (state.editor) state.editor.layout();
+});
 
 // Vim Mode Support Implementation
 function updateVimUI(enabled) {
@@ -3047,11 +3730,735 @@ if (btnCloseMath) {
   });
 }
 
+const btnFormatCode = document.getElementById('btn-format-code');
+if (btnFormatCode) {
+  btnFormatCode.addEventListener('click', () => {
+    executeFormatDocument();
+  });
+}
+
+
+// ================= Smart Autocomplete for \ref{...} and \cite{...} =================
+function collectAllLabelsInProject() {
+  const labels = [];
+  if (!state.filesMap) return labels;
+
+  for (const [filePath, metadata] of state.filesMap.entries()) {
+    if (metadata.type !== 'text') continue;
+    let content = '';
+    if (state.editor && state.currentFile === filePath) {
+      content = state.editor.getValue();
+    } else if (state.doc) {
+      content = state.doc.getText(`file:${filePath}`).toString();
+    }
+    if (!content) continue;
+
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const matches = [...line.matchAll(/\\label\{([^}]+)\}/g)];
+      for (const m of matches) {
+        const key = m[1].trim();
+        let badge = '🏷️ [Etichetta]';
+        let typeDesc = 'Riferimento generico';
+
+        if (key.startsWith('fig:')) {
+          badge = '🖼️ [Figura]';
+          typeDesc = 'Figura / Immagine';
+        } else if (key.startsWith('tab:')) {
+          badge = '📊 [Tabella]';
+          typeDesc = 'Tabella';
+        } else if (key.startsWith('eq:')) {
+          badge = '📐 [Equazione]';
+          typeDesc = 'Equazione Matematica';
+        } else if (key.startsWith('sec:') || key.startsWith('subsec:')) {
+          badge = '📑 [Sezione]';
+          typeDesc = 'Sezione / Paragrafo';
+        } else if (key.startsWith('ch:') || key.startsWith('chap:')) {
+          badge = '📖 [Capitolo]';
+          typeDesc = 'Capitolo';
+        } else if (key.startsWith('lst:')) {
+          badge = '💻 [Codice]';
+          typeDesc = 'Listato di Codice';
+        } else if (key.startsWith('def:') || key.startsWith('thm:') || key.startsWith('lem:')) {
+          badge = '💡 [Teorema/Def]';
+          typeDesc = 'Teorema o Definizione';
+        }
+
+        const contextLines = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 2)).join('\n');
+
+        labels.push({
+          label: key,
+          file: filePath,
+          line: i + 1,
+          badge,
+          typeDesc,
+          context: contextLines.trim() || line.trim()
+        });
+      }
+    }
+  }
+  return labels;
+}
+
+function collectAllBibEntriesInProject() {
+  const entries = [];
+  if (!state.filesMap) return entries;
+
+  for (const [filePath, metadata] of state.filesMap.entries()) {
+    if (!filePath.endsWith('.bib')) continue;
+
+    let content = '';
+    if (state.editor && state.currentFile === filePath) {
+      content = state.editor.getValue();
+    } else if (state.doc) {
+      content = state.doc.getText(`file:${filePath}`).toString();
+    }
+    if (!content) continue;
+
+    const bibRegex = /@(\w+)\s*\{\s*([^,]+),([\s\S]*?)(?=\n@|\s*$)/g;
+    let match;
+    while ((match = bibRegex.exec(content)) !== null) {
+      const type = match[1].toLowerCase();
+      const key = match[2].trim();
+      const body = match[3];
+
+      const getField = (name) => {
+        const reg = new RegExp(`${name}\\s*=\\s*[{"]([^}"]+)[}"]|${name}\\s*=\\s*([0-9a-zA-Z]+)`, 'i');
+        const m = body.match(reg);
+        return m ? (m[1] || m[2] || '').trim() : '';
+      };
+
+      const title = getField('title') || 'Senza titolo';
+      const author = getField('author') || 'Autore sconosciuto';
+      const year = getField('year') || 'Anno non specificato';
+      const journal = getField('journal') || getField('booktitle');
+      const publisher = getField('publisher');
+
+      entries.push({
+        key,
+        type,
+        file: filePath,
+        title,
+        author,
+        year,
+        journal,
+        publisher
+      });
+    }
+  }
+  return entries;
+}
+
+function registerDynamicRefCiteProvider() {
+  const monaco = window.monaco;
+  if (!monaco) return;
+
+  monaco.languages.registerCompletionItemProvider('latex', {
+    triggerCharacters: ['{', ':', ',', '/'],
+    provideCompletionItems: (model, position) => {
+      const lineContent = model.getLineContent(position.lineNumber);
+      const textBefore = lineContent.substring(0, position.column - 1);
+
+      const refMatch = textBefore.match(/\\(?:eq|page|auto|name|[cC]|labelc)?ref\{([^}]*)$/);
+      const citeMatch = textBefore.match(/\\(?:cite[pt]?|autocite|textcite|parencite|nocite)\{([^}]*)$/);
+
+      if (!refMatch && !citeMatch) {
+        return { suggestions: [] };
+      }
+
+      const suggestions = [];
+
+      if (refMatch) {
+        const rawArg = refMatch[1];
+        const currentToken = rawArg.split(',').pop().trim();
+        const range = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: position.column - currentToken.length,
+          endColumn: position.column
+        };
+
+        const allLabels = collectAllLabelsInProject();
+        for (const item of allLabels) {
+          suggestions.push({
+            label: item.label,
+            kind: monaco.languages.CompletionItemKind.Reference,
+            detail: `${item.badge} [${item.file}]`,
+            documentation: {
+              value: `### 🏷️ Etichetta: \`${item.label}\`\n\n**Tipo**: ${item.typeDesc}\n**File sorgente**: \`${item.file}\` (riga ${item.line})\n\n**Contesto**:\n\`\`\`latex\n${item.context}\n\`\`\``
+            },
+            insertText: item.label,
+            range
+          });
+        }
+        return { suggestions };
+      }
+
+      if (citeMatch) {
+        const rawArg = citeMatch[1];
+        const currentToken = rawArg.split(',').pop().trim();
+        const range = {
+          startLineNumber: position.lineNumber,
+          endLineNumber: position.lineNumber,
+          startColumn: position.column - currentToken.length,
+          endColumn: position.column
+        };
+
+        const allCitations = collectAllBibEntriesInProject();
+        for (const item of allCitations) {
+          suggestions.push({
+            label: item.key,
+            kind: monaco.languages.CompletionItemKind.Value,
+            detail: `📚 ${item.author} (${item.year})`,
+            documentation: {
+              value: `### 📖 ${item.title}\n\n**Autore/i**: ${item.author}\n**Anno**: ${item.year}\n${item.journal ? `**Pubblicazione**: *${item.journal}*\n` : ''}${item.publisher ? `**Editore**: ${item.publisher}\n` : ''}\n*Tipo BibTeX*: \`@${item.type}\` in \`${item.file}\``
+            },
+            insertText: item.key,
+            range
+          });
+        }
+        return { suggestions };
+      }
+
+      return { suggestions: [] };
+    }
+  });
+}
+
+// ================= Global Search & Replace Implementation =================
+const globalSearchState = {
+  query: '',
+  replace: '',
+  matchCase: false,
+  wholeWord: false,
+  useRegex: false,
+  results: []
+};
+
+function openGlobalSearchModal(initialQuery = '') {
+  const modal = document.getElementById('global-search-modal');
+  const input = document.getElementById('global-search-input');
+  if (!modal || !input) return;
+
+  if (state.editor) {
+    const selection = state.editor.getSelection();
+    if (selection && !selection.isEmpty()) {
+      const selectedText = state.editor.getModel().getValueInRange(selection);
+      if (selectedText && selectedText.length < 100) {
+        initialQuery = selectedText;
+      }
+    }
+  }
+
+  if (initialQuery) {
+    input.value = initialQuery;
+  }
+
+  modal.classList.remove('hidden');
+  setTimeout(() => {
+    input.focus();
+    input.select();
+    if (input.value.trim()) {
+      executeGlobalSearch();
+    }
+  }, 50);
+}
+
+function closeGlobalSearchModal() {
+  const modal = document.getElementById('global-search-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function executeGlobalSearch() {
+  const input = document.getElementById('global-search-input');
+  const replaceInput = document.getElementById('global-replace-input');
+  const summaryElem = document.getElementById('search-results-summary');
+  const resultsList = document.getElementById('search-results-list');
+  if (!input || !resultsList) return;
+
+  const query = input.value;
+  globalSearchState.query = query;
+  globalSearchState.replace = replaceInput ? replaceInput.value : '';
+  globalSearchState.results = [];
+
+  if (!query) {
+    summaryElem.textContent = 'Digita una parola per avviare la ricerca.';
+    resultsList.innerHTML = '';
+    return;
+  }
+
+  let regex;
+  try {
+    let pattern = globalSearchState.query;
+    if (!globalSearchState.useRegex) {
+      pattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    if (globalSearchState.wholeWord) {
+      pattern = `\\b${pattern}\\b`;
+    }
+    const flags = globalSearchState.matchCase ? 'g' : 'gi';
+    regex = new RegExp(pattern, flags);
+  } catch (err) {
+    summaryElem.innerHTML = `<span style="color:#f87171;">Espressione regolare non valida: ${escapeHtml(err.message)}</span>`;
+    resultsList.innerHTML = '';
+    return;
+  }
+
+  const groupedByFile = new Map();
+
+  for (const [filePath, metadata] of state.filesMap.entries()) {
+    if (metadata.type !== 'text') continue;
+    let content = '';
+    if (state.editor && state.currentFile === filePath) {
+      content = state.editor.getValue();
+    } else if (state.doc) {
+      content = state.doc.getText(`file:${filePath}`).toString();
+    }
+    if (!content) continue;
+
+    const lines = content.split(/\r?\n/);
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      const line = lines[lineIdx];
+      regex.lastIndex = 0;
+      let match;
+      while ((match = regex.exec(line)) !== null) {
+        const item = {
+          file: filePath,
+          line: lineIdx + 1,
+          lineContent: line,
+          startCol: match.index + 1,
+          endCol: match.index + match[0].length + 1,
+          matchText: match[0]
+        };
+        globalSearchState.results.push(item);
+
+        if (!groupedByFile.has(filePath)) {
+          groupedByFile.set(filePath, []);
+        }
+        groupedByFile.get(filePath).push(item);
+
+        if (regex.lastIndex === match.index) {
+          regex.lastIndex++;
+        }
+      }
+    }
+  }
+
+  const totalMatches = globalSearchState.results.length;
+  const totalFiles = groupedByFile.size;
+
+  if (totalMatches === 0) {
+    summaryElem.textContent = `Nessun risultato trovato per "${query}".`;
+    resultsList.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:12px;text-align:center;">Nessuna corrispondenza trovata in nessun file del progetto.</div>';
+    return;
+  }
+
+  summaryElem.innerHTML = `<span>Trovate <strong>${totalMatches}</strong> corrispondenze in <strong>${totalFiles}</strong> file</span>`;
+  resultsList.innerHTML = '';
+
+  for (const [filePath, matches] of groupedByFile.entries()) {
+    const groupCard = document.createElement('div');
+    groupCard.className = 'search-file-group';
+
+    const header = document.createElement('div');
+    header.className = 'search-file-header';
+    header.innerHTML = `
+      <span>📄 ${escapeHtml(filePath)}</span>
+      <span class="search-file-badge">${matches.length} ${matches.length === 1 ? 'risultato' : 'risultati'}</span>
+    `;
+
+    const matchesContainer = document.createElement('div');
+    matchesContainer.className = 'search-matches-container';
+
+    matches.forEach((m) => {
+      const row = document.createElement('div');
+      row.className = 'search-match-item';
+
+      const before = escapeHtml(m.lineContent.substring(0, m.startCol - 1));
+      const matchHtml = `<mark>${escapeHtml(m.matchText)}</mark>`;
+      const after = escapeHtml(m.lineContent.substring(m.endCol - 1));
+
+      row.innerHTML = `
+        <span class="search-match-line">L${m.line}</span>
+        <span class="search-match-snippet">${before}${matchHtml}${after}</span>
+        <button class="btn-replace-one" title="Sostituisci questa singola occorrenza">Sostituisci</button>
+      `;
+
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-replace-one')) return;
+        closeGlobalSearchModal();
+        selectFile(m.file);
+        setTimeout(() => {
+          if (state.editor) {
+            state.editor.revealLineInCenter(m.line);
+            state.editor.setPosition({ lineNumber: m.line, column: m.startCol });
+            state.editor.setSelection(new state.monaco.Range(m.line, m.startCol, m.line, m.endCol));
+            state.editor.focus();
+          }
+        }, 80);
+      });
+
+      const btnRepOne = row.querySelector('.btn-replace-one');
+      btnRepOne.addEventListener('click', (e) => {
+        e.stopPropagation();
+        executeSingleReplace(m);
+      });
+
+      matchesContainer.appendChild(row);
+    });
+
+    groupCard.appendChild(header);
+    groupCard.appendChild(matchesContainer);
+    resultsList.appendChild(groupCard);
+  }
+}
+
+function executeSingleReplace(matchItem) {
+  const replaceInput = document.getElementById('global-replace-input');
+  const replacement = replaceInput ? replaceInput.value : '';
+
+  if (state.editor && state.currentFile === matchItem.file) {
+    const range = new state.monaco.Range(matchItem.line, matchItem.startCol, matchItem.line, matchItem.endCol);
+    state.editor.executeEdits('single-replace', [{
+      range: range,
+      text: replacement
+    }]);
+  } else if (state.doc) {
+    const yText = state.doc.getText(`file:${matchItem.file}`);
+    const content = yText.toString();
+    const lines = content.split(/\r?\n/);
+    if (matchItem.line <= lines.length) {
+      const line = lines[matchItem.line - 1];
+      const updatedLine = line.substring(0, matchItem.startCol - 1) + replacement + line.substring(matchItem.endCol - 1);
+      lines[matchItem.line - 1] = updatedLine;
+      const updatedContent = lines.join('\n');
+      state.doc.transact(() => {
+        yText.delete(0, yText.length);
+        yText.insert(0, updatedContent);
+      }, 'global-single-replace');
+    }
+  }
+
+  showToast('Occorrenza sostituita!');
+  executeGlobalSearch();
+}
+
+function executeGlobalReplaceAll() {
+  const input = document.getElementById('global-search-input');
+  const replaceInput = document.getElementById('global-replace-input');
+  if (!input || !replaceInput) return;
+
+  const query = input.value;
+  const replacement = replaceInput.value;
+  if (!query) {
+    showToast('Inserisci un termine di ricerca prima di sostituire.');
+    return;
+  }
+
+  if (globalSearchState.results.length === 0) {
+    executeGlobalSearch();
+  }
+
+  const totalMatches = globalSearchState.results.length;
+  if (totalMatches === 0) {
+    showToast('Nessuna occorrenza da sostituire.');
+    return;
+  }
+
+  let regex;
+  try {
+    let pattern = globalSearchState.query;
+    if (!globalSearchState.useRegex) {
+      pattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    if (globalSearchState.wholeWord) {
+      pattern = `\\b${pattern}\\b`;
+    }
+    const flags = globalSearchState.matchCase ? 'g' : 'gi';
+    regex = new RegExp(pattern, flags);
+  } catch (err) {
+    showToast(`Errore regex: ${err.message}`);
+    return;
+  }
+
+  const filesToProcess = new Set(globalSearchState.results.map(r => r.file));
+  let modifiedFilesCount = 0;
+
+  state.doc.transact(() => {
+    for (const filePath of filesToProcess) {
+      const yText = state.doc.getText(`file:${filePath}`);
+      const oldContent = (state.editor && state.currentFile === filePath) ? state.editor.getValue() : yText.toString();
+      const newContent = oldContent.replace(regex, replacement);
+
+      if (oldContent !== newContent) {
+        modifiedFilesCount++;
+        if (state.editor && state.currentFile === filePath) {
+          const model = state.editor.getModel();
+          state.editor.executeEdits('replace-all', [{
+            range: model.getFullModelRange(),
+            text: newContent
+          }]);
+        } else {
+          yText.delete(0, yText.length);
+          yText.insert(0, newContent);
+        }
+      }
+    }
+  }, 'global-replace-all');
+
+  showToast(`✨ Sostituite ${totalMatches} occorrenze in ${modifiedFilesCount} file!`);
+  executeGlobalSearch();
+}
+
+// ================= Version History & Snapshot Management =================
+function openHistoryModal() {
+  const modal = document.getElementById('history-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    loadSnapshotsList();
+  }
+}
+
+function closeHistoryModal() {
+  const modal = document.getElementById('history-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function loadSnapshotsList() {
+  const listContainer = document.getElementById('history-timeline-list');
+  if (!listContainer) return;
+  listContainer.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:12px 0;">Caricamento in corso...</div>';
+
+  try {
+    const res = await fetch(`/api/snapshots/${encodeURIComponent(state.roomName)}?t=${Date.now()}`);
+    const data = await res.json();
+    if (!data.success || !data.snapshots || data.snapshots.length === 0) {
+      listContainer.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:14px 0;text-align:center;">Nessun punto di ripristino salvato.<br>Crea il tuo primo snapshot per salvare lo stato attuale del progetto!</div>';
+      return;
+    }
+
+    listContainer.innerHTML = '';
+    data.snapshots.forEach((snap) => {
+      const card = document.createElement('div');
+      card.className = 'history-item-card';
+
+      const dateStr = new Date(snap.timestamp).toLocaleString('it-IT', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+
+      card.innerHTML = `
+        <div class="history-item-info">
+          <div class="history-item-title-row">
+            <span class="history-item-title">${escapeHtml(snap.name)}</span>
+          </div>
+          ${snap.description ? `<span class="history-item-desc">${escapeHtml(snap.description)}</span>` : ''}
+          <div class="history-item-meta">
+            <span>👤 ${escapeHtml(snap.author || 'Utente')}</span>
+            <span>•</span>
+            <span>🕒 ${dateStr}</span>
+            <span>•</span>
+            <span>📂 ${snap.filesCount} file</span>
+          </div>
+        </div>
+        <div class="history-item-actions">
+          <button class="btn-restore-snap" title="Ripristina il progetto a questo stato">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+            <span>Ripristina</span>
+          </button>
+          <button class="btn-delete-snap" title="Elimina questo snapshot">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+      `;
+
+      const btnRestore = card.querySelector('.btn-restore-snap');
+      btnRestore.addEventListener('click', () => {
+        if (confirm(`Sei sicuro di voler ripristinare il progetto allo snapshot "${snap.name}"?\nI file correnti verranno sovrascritti.`)) {
+          restoreSnapshot(snap.id, snap.name);
+        }
+      });
+
+      const btnDelete = card.querySelector('.btn-delete-snap');
+      btnDelete.addEventListener('click', () => {
+        if (confirm(`Eliminare definitivamente lo snapshot "${snap.name}"?`)) {
+          deleteSnapshot(snap.id);
+        }
+      });
+
+      listContainer.appendChild(card);
+    });
+  } catch (err) {
+    listContainer.innerHTML = `<div style="color:#f87171;font-size:13px;padding:12px 0;">Errore nel caricamento: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function createManualSnapshot() {
+  const nameInput = document.getElementById('history-snap-name');
+  const descInput = document.getElementById('history-snap-desc');
+  const name = nameInput ? nameInput.value.trim() : '';
+  const desc = descInput ? descInput.value.trim() : '';
+
+  try {
+    const res = await fetch(`/api/snapshots/${encodeURIComponent(state.roomName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name || `Snapshot ${new Date().toLocaleTimeString('it-IT')}`,
+        author: state.userName || 'Utente',
+        description: desc
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      if (nameInput) nameInput.value = '';
+      if (descInput) descInput.value = '';
+      showToast(`📸 Snapshot "${data.snapshot.name}" salvato!`);
+      loadSnapshotsList();
+    } else {
+      alert('Errore salvataggio snapshot: ' + (data.error || 'sconosciuto'));
+    }
+  } catch (err) {
+    alert('Errore di connessione: ' + err.message);
+  }
+}
+
+async function restoreSnapshot(snapId, snapName) {
+  try {
+    showToast('Ripristino snapshot in corso...');
+    const res = await fetch(`/api/snapshots/${encodeURIComponent(state.roomName)}/${snapId}/restore`, {
+      method: 'POST'
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast(`✅ ${data.message || 'Snapshot ripristinato con successo!'}`);
+      closeHistoryModal();
+      if (state.currentFile) {
+        loadFileIntoEditor(state.currentFile);
+      }
+      renderFileTree();
+      triggerCompile(true);
+    } else {
+      alert('Errore ripristino: ' + (data.error || 'sconosciuto'));
+    }
+  } catch (err) {
+    alert('Errore di connessione: ' + err.message);
+  }
+}
+
+async function deleteSnapshot(snapId) {
+  try {
+    const res = await fetch(`/api/snapshots/${encodeURIComponent(state.roomName)}/${snapId}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (data.success) {
+      showToast('Snapshot eliminato.');
+      loadSnapshotsList();
+    }
+  } catch (err) {
+    alert('Errore eliminazione: ' + err.message);
+  }
+}
+
+// Global Search Event Wiring
+const btnOpenSearch = document.getElementById('btn-open-search');
+const btnSidebarSearch = document.getElementById('btn-sidebar-search');
+const drawerBtnSearch = document.getElementById('drawer-btn-search');
+const btnCloseSearch = document.getElementById('btn-close-global-search');
+const btnExecSearch = document.getElementById('btn-exec-search');
+const btnExecReplaceAll = document.getElementById('btn-exec-replace-all');
+const searchInput = document.getElementById('global-search-input');
+const optCase = document.getElementById('search-opt-case');
+const optWord = document.getElementById('search-opt-word');
+const optRegex = document.getElementById('search-opt-regex');
+
+if (btnOpenSearch) btnOpenSearch.addEventListener('click', () => openGlobalSearchModal());
+if (btnSidebarSearch) btnSidebarSearch.addEventListener('click', () => openGlobalSearchModal());
+if (drawerBtnSearch) drawerBtnSearch.addEventListener('click', () => {
+  closeDrawer();
+  openGlobalSearchModal();
+});
+if (btnCloseSearch) btnCloseSearch.addEventListener('click', () => closeGlobalSearchModal());
+if (btnExecSearch) btnExecSearch.addEventListener('click', () => executeGlobalSearch());
+if (btnExecReplaceAll) btnExecReplaceAll.addEventListener('click', () => executeGlobalReplaceAll());
+
+if (searchInput) {
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      executeGlobalSearch();
+    } else if (e.key === 'Escape') {
+      closeGlobalSearchModal();
+    }
+  });
+}
+
+if (optCase) {
+  optCase.addEventListener('click', () => {
+    globalSearchState.matchCase = !globalSearchState.matchCase;
+    optCase.classList.toggle('active', globalSearchState.matchCase);
+    if (searchInput && searchInput.value) executeGlobalSearch();
+  });
+}
+
+if (optWord) {
+  optWord.addEventListener('click', () => {
+    globalSearchState.wholeWord = !globalSearchState.wholeWord;
+    optWord.classList.toggle('active', globalSearchState.wholeWord);
+    if (searchInput && searchInput.value) executeGlobalSearch();
+  });
+}
+
+if (optRegex) {
+  optRegex.addEventListener('click', () => {
+    globalSearchState.useRegex = !globalSearchState.useRegex;
+    optRegex.classList.toggle('active', globalSearchState.useRegex);
+    if (searchInput && searchInput.value) executeGlobalSearch();
+  });
+}
+
+// Version History Event Wiring
+const btnOpenHistory = document.getElementById('btn-open-history');
+const drawerBtnHistory = document.getElementById('drawer-btn-history');
+const btnCloseHistory = document.getElementById('btn-close-history');
+const btnCreateSnap = document.getElementById('btn-create-snapshot');
+const btnRefreshHistory = document.getElementById('btn-refresh-history');
+
+if (btnOpenHistory) btnOpenHistory.addEventListener('click', () => openHistoryModal());
+if (drawerBtnHistory) drawerBtnHistory.addEventListener('click', () => {
+  closeDrawer();
+  openHistoryModal();
+});
+if (btnCloseHistory) btnCloseHistory.addEventListener('click', () => closeHistoryModal());
+if (btnCreateSnap) btnCreateSnap.addEventListener('click', () => createManualSnapshot());
+if (btnRefreshHistory) btnRefreshHistory.addEventListener('click', () => loadSnapshotsList());
+
+// Window Global Shortcut: Ctrl+Shift+F & Esc
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+    e.preventDefault();
+    openGlobalSearchModal();
+  } else if (e.key === 'Escape') {
+    const searchModal = document.getElementById('global-search-modal');
+    if (searchModal && !searchModal.classList.contains('hidden')) {
+      closeGlobalSearchModal();
+    }
+    const histModal = document.getElementById('history-modal');
+    if (histModal && !histModal.classList.contains('hidden')) {
+      closeHistoryModal();
+    }
+  }
+});
 
 // Start Everything
 initMonaco();
 connectRelay();
 populateMainDocSelects();
 renderFileTree();
+
 
 

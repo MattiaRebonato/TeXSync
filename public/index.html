@@ -12,12 +12,12 @@
 </head>
 <body>
   <div class="app-root">
-    <!-- Top Overleaf Navigation Header -->
+    <!-- Top Overleaf Navigation Header (Clean & Unobtrusive) -->
     <header class="topbar">
       <div class="topbar-left">
-        <button class="menu-btn" id="menu-btn" title="Menu Progetto">
+        <button class="menu-btn" id="menu-btn" title="Menu & Impostazioni Progetto">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-          Menu
+          <span>Menu</span>
         </button>
 
         <div class="brand">
@@ -25,7 +25,7 @@
         </div>
 
         <div class="project-title-container">
-          <span class="project-name" id="project-title" contenteditable="true" title="Clicca per modificare la stanza">default-latex-project</span>
+          <span class="project-name" id="project-title" contenteditable="true" title="Clicca per modificare il nome della stanza">default-latex-project</span>
           <span class="sync-badge" id="sync-indicator" title="Stato connessione Yjs">
             <span class="dot"></span>
             <span class="text">Connesso</span>
@@ -34,95 +34,70 @@
       </div>
 
       <div class="topbar-center">
-        <!-- Main Document Selector (Explicitly choose entry file) -->
-        <div class="topbar-select-card main-doc-picker" title="Documento principale (entry point) da compilare">
-          <span class="select-chip-badge doc-badge">FILE</span>
-          <span class="picker-icon">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="8" y1="13" x2="16" y2="13"></line><line x1="12" y1="13" x2="12" y2="17"></line></svg>
-          </span>
-          <select id="select-main-doc" class="styled-topbar-select" title="Scegli quale file .tex compilare"></select>
-          <span class="select-chevron-icon">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </span>
-        </div>
-
         <!-- Overleaf Style Recompile Button -->
         <div class="recompile-group">
           <button class="btn btn-recompile" id="btn-recompile" title="Ricompila LaTeX (Ctrl+Enter o Ctrl+S)">
             <svg class="recompile-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
             <span id="recompile-label">Ricompila</span>
           </button>
-          <div class="error-badge success" id="compile-error-badge" title="Stato compilazione">0</div>
+          <div class="error-badge success" id="compile-error-badge" title="Stato compilazione (0 errori)">0</div>
         </div>
-
-        <!-- Compiler Engine Picker in Topbar -->
-        <div class="topbar-select-card compiler-picker" title="Compilatore LaTeX attivo">
-          <span class="select-chip-badge compiler-badge">ENGINE</span>
-          <span class="compiler-icon">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-          </span>
-          <select id="select-topbar-compiler" class="styled-topbar-select" title="Seleziona motore di compilazione">
-            <option value="latexmk">⚡ latexmk (veloce & auto)</option>
-            <option value="pdflatex">📄 pdfLaTeX (standard)</option>
-            <option value="xelatex">🌐 XeLaTeX (font moderni)</option>
-          </select>
-          <span class="select-chevron-icon">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-          </span>
-        </div>
-
-        <label class="autocompile-toggle" title="Ricompila automaticamente quando salvi o modifichi">
-          <input type="checkbox" id="chk-autocompile">
-          <span class="slider"></span>
-          <span class="label">Auto</span>
-        </label>
       </div>
 
       <div class="topbar-right">
         <!-- Active Collaborators & Real-Time Presence Count -->
         <div class="collaborator-presence" id="collaborator-presence">
           <span class="presence-dot"></span>
-          <span class="presence-label" id="online-count-label">1 online (Tu)</span>
+          <span class="presence-label" id="online-count-label">1 online</span>
           <div class="collaborator-avatars" id="collaborator-avatars">
             <!-- Populated dynamically with exact connected humans -->
           </div>
         </div>
 
-        <!-- Git & GitHub Button -->
-        <button class="btn btn-secondary" id="btn-git" title="Sincronizzazione Git & GitHub (Push / Pull)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
-          GitHub
-        </button>
-
-        <!-- Shortcuts Help Button -->
-        <button class="btn btn-secondary" id="btn-shortcuts" title="Tutti gli shortcut da tastiera (F1 o Ctrl+?)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect><line x1="6" y1="8" x2="6" y2="8"></line><line x1="10" y1="8" x2="10" y2="8"></line><line x1="14" y1="8" x2="14" y2="8"></line><line x1="18" y1="8" x2="18" y2="8"></line><line x1="6" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="18" y2="12"></line><line x1="9" y1="16" x2="15" y2="16"></line></svg>
-          Scorciatoie
-        </button>
-
         <!-- Share Button -->
-        <button class="btn btn-share" id="btn-share" title="Invita un amico">
+        <button class="btn btn-share" id="btn-share" title="Invita un amico a collaborare in tempo reale">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
-          Condividi
+          <span>Condividi</span>
         </button>
 
-        <!-- Direct Download PDF -->
-        <a class="btn btn-secondary" id="btn-download-pdf" href="#" download="document.pdf" title="Scarica il PDF compilato">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-          PDF
-        </a>
-
-        <!-- Shutdown Server Button (Visible to Localhost only) -->
-        <button class="btn btn-shutdown" id="btn-shutdown" title="Spegni Server TeXSync e chiudi tutti i processi">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
-          Spegni
+        <!-- Quick Settings Gear Button -->
+        <button class="btn btn-secondary btn-icon-only" id="btn-settings-gear" title="Menu & Impostazioni Progetto">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
         </button>
       </div>
     </header>
 
+    <!-- Mobile View Segmented Switcher (< 768px) -->
+    <div class="mobile-nav-bar" id="mobile-nav-bar">
+      <button class="mobile-nav-btn" id="mobile-btn-files" title="Apri File del Progetto">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+        <span>File</span>
+      </button>
+
+      <div class="mobile-segmented-group">
+        <button class="mobile-segment-btn active" id="mobile-tab-editor" data-view="editor">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+          <span>Codice</span>
+        </button>
+        <button class="mobile-segment-btn" id="mobile-tab-preview" data-view="preview">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span>PDF</span>
+          <span class="mobile-pdf-dot hidden" id="mobile-pdf-dot"></span>
+        </button>
+      </div>
+
+      <button class="mobile-nav-btn" id="mobile-btn-menu" title="Menu e Impostazioni">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        <span>Menu</span>
+      </button>
+    </div>
+
+    <!-- Backdrop for Mobile Offcanvas File Sidebar -->
+    <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
     <!-- Main Content Workspace -->
     <div class="workspace">
-      <!-- Floating Sidebar Re-open Tab (Visible when collapsed) -->
+      <!-- Floating Sidebar Re-open Tab (Visible when collapsed on desktop) -->
       <button class="expand-sidebar-tab hidden" id="btn-expand-sidebar" title="Riapri l'albero dei file (Ctrl+\)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
         <span>File</span>
@@ -150,6 +125,9 @@
             <button id="btn-collapse-all-folders" title="Comprimi tutte le cartelle aperte nell'albero">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"></line><line x1="4" y1="12" x2="14" y2="12"></line><line x1="4" y1="18" x2="8" y2="18"></line></svg>
             </button>
+            <button id="btn-sidebar-search" title="Cerca e Sostituisci nel Progetto (Ctrl+Shift+F)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            </button>
             <button id="btn-collapse-sidebar" class="sidebar-collapse-btn" title="Comprimi / Chiudi albero dei file (Ctrl+\)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
             </button>
@@ -172,25 +150,57 @@
 
       <!-- Center: Editor Section -->
       <section class="editor-section" id="editor-section">
-        <!-- Quick LaTeX Formatting Toolbar -->
-        <div class="latex-toolbar">
-          <button class="tool-btn" data-action="bold" title="Grassetto (\textbf) [Ctrl+B]"><b>B</b></button>
-          <button class="tool-btn" data-action="italic" title="Corsivo (\textit) [Ctrl+I]"><i>I</i></button>
-          <button class="tool-btn" data-action="inline-math" title="Formula inline ($...$) [Ctrl+M]">$x$</button>
-          <button class="tool-btn" data-action="display-math" title="Formula display (\[ ... \]) [Ctrl+Shift+M]">\[ \]</button>
-          <button class="tool-btn" data-action="equation" title="Equazione numerata (\begin{equation}) [Ctrl+Shift+E]">∑ eq</button>
-          <button class="tool-btn" data-action="fraction" title="Frazione (\frac{a}{b}) [Ctrl+Shift+F]">a/b</button>
-          <button class="tool-btn" data-action="section" title="Nuova Sezione (\section) [Ctrl+Shift+S]">§ Sec</button>
-          <button class="tool-btn" data-action="itemize" title="Elenco puntato (\itemize) [Ctrl+Shift+U]">• List</button>
-          <button class="tool-btn" data-action="cite" title="Citazione (\cite) [Ctrl+Shift+K]">[cite]</button>
-          <button class="tool-btn" data-action="paste-img" id="btn-paste-image" title="Incolla o Inserisci Immagine (Ctrl+V)">📷 Immagine</button>
-          <span class="tool-sep"></span>
-          <button class="tool-btn active-toggle" id="btn-toggle-math" title="Attiva/Disattiva Anteprima KaTeX Formule">⚡ Preview Formula: ON</button>
-          <button class="tool-btn" id="btn-toggle-vim" title="Attiva/Disattiva Modalità Vim (Tasti ed editor Vim)">⌨ Vim: OFF</button>
-          <button class="tool-btn active-toggle" id="btn-sidebar-toggle-tool" title="Mostra / Nascondi Albero File (Ctrl+\)">🗂 File</button>
-          <button class="tool-btn active-toggle" id="btn-preview-toggle-tool" title="Mostra / Nascondi Anteprima PDF">📑 PDF</button>
-          <span class="tool-sep"></span>
-          <span class="active-filename" id="current-open-file">main.tex</span>
+        <!-- Minimal Editor File Tab Header (Overleaf Style) -->
+        <div class="editor-tab-header">
+          <div class="editor-file-tab">
+            <svg class="file-tab-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+            <span class="active-filename" id="current-open-file">main.tex</span>
+          </div>
+
+          <div class="editor-header-actions">
+            <!-- Global Search Button -->
+            <button class="btn-editor-action" id="btn-open-search" title="Cerca e Sostituisci nel Progetto (Ctrl+Shift+F)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <span>Cerca</span>
+            </button>
+
+            <!-- Version History Button -->
+            <button class="btn-editor-action" id="btn-open-history" title="Cronologia Revisioni & Snapshot">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+              <span>Cronologia</span>
+            </button>
+
+            <!-- Format Code Button -->
+            <button class="btn-editor-action" id="btn-format-code" title="Formatta Codice LaTeX (Shift+Alt+F)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
+              <span>Formatta</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Image Preview Container (for .png, .jpg, .svg, etc.) -->
+        <div id="image-preview-container" class="image-preview-container hidden">
+          <div class="image-preview-card">
+            <div class="image-preview-stage">
+              <img id="image-preview-img" src="" alt="Anteprima Immagine">
+            </div>
+            <div class="image-preview-meta">
+              <div class="image-preview-details">
+                <span class="image-preview-name" id="image-preview-name">immagine.png</span>
+                <span class="image-preview-dim" id="image-preview-dim">Caricamento...</span>
+              </div>
+              <div class="image-preview-actions">
+                <button class="btn btn-secondary" id="btn-copy-latex-img" title="Copia codice \includegraphics per LaTeX">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                  <span>Copia <code>\includegraphics</code></span>
+                </button>
+                <a class="btn btn-secondary" id="btn-download-img" href="#" download title="Scarica questa immagine">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span>Scarica</span>
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Monaco Editor Host -->
@@ -369,13 +379,48 @@
 
       <!-- Section: Editor & Vim Settings -->
       <div class="drawer-group">
-        <h4 class="drawer-group-title">MODALITÀ VIM & EDITORE</h4>
+        <h4 class="drawer-group-title">EDITOR & DIGITAZIONE</h4>
         <div class="drawer-field">
           <label class="drawer-checkbox-label">
             <input type="checkbox" id="drawer-chk-vim">
-            <span><strong>Attiva Modalità Vim (Keybindings standard Vim)</strong></span>
+            <span><strong>Attiva Modalità Vim (Keybindings Vim)</strong></span>
           </label>
-          <p class="drawer-hint">Include navigazione (<code>h</code>, <code>j</code>, <code>k</code>, <code>l</code>), modalità Normal / Insert / Visual, operatori (<code>d</code>, <code>y</code>, <code>p</code>, <code>c</code>), comando rapido <code>:w</code> per salvare e ricompilare.</p>
+          <p class="drawer-hint">Navigazione (<code>h</code>, <code>j</code>, <code>k</code>, <code>l</code>), comandi e salvataggio con <code>:w</code>.</p>
+        </div>
+        <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-shortcuts">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect><line x1="6" y1="8" x2="6" y2="8"></line><line x1="10" y1="8" x2="10" y2="8"></line><line x1="14" y1="8" x2="14" y2="8"></line><line x1="18" y1="8" x2="18" y2="8"></line><line x1="6" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="18" y2="12"></line><line x1="9" y1="16" x2="15" y2="16"></line></svg>
+          Scorciatoie da Tastiera (F1)
+        </button>
+      </div>
+
+      <!-- Section: Git & Tools -->
+      <div class="drawer-group">
+        <h4 class="drawer-group-title">STRUMENTI & GIT</h4>
+        <div class="drawer-btn-stack">
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-search">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            Cerca nel Progetto (Ctrl+Shift+F)
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-history">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+            Cronologia & Snapshot Versioni
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-git">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
+            Sincronizzazione Git & GitHub
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-pdf">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            Scarica PDF Compilato
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-zip">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
+            Scarica Tutto come ZIP
+          </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-clean" style="color:#f87171;border-color:rgba(239,68,68,0.3);">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            Pulisci Cache & File Ausiliari
+          </button>
         </div>
       </div>
 
@@ -398,23 +443,13 @@
         </div>
       </div>
 
-      <!-- Section: Quick Actions -->
+      <!-- Section: Server Control -->
       <div class="drawer-group">
-        <h4 class="drawer-group-title">DOWNLOAD & AZIONI</h4>
-        <div class="drawer-btn-stack">
-          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-pdf">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            Scarica PDF Compilato
-          </button>
-          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-zip">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path><path d="M12 12v9"></path><path d="m8 17 4 4 4-4"></path></svg>
-            Scarica Tutto come ZIP
-          </button>
-          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-clean" style="color:#f87171;border-color:rgba(239,68,68,0.3);">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-            Pulisci Cache & File Ausiliari
-          </button>
-        </div>
+        <h4 class="drawer-group-title">SERVER & SESSIONE</h4>
+        <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-shutdown" style="color:#f87171;border-color:rgba(239,68,68,0.35);">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path><line x1="12" y1="2" x2="12" y2="12"></line></svg>
+          Spegni Server TeXSync
+        </button>
       </div>
     </div>
   </aside>
@@ -686,6 +721,93 @@
               <span class="sc-keys"><kbd>u</kbd> / <kbd>Ctrl</kbd> + <kbd>r</kbd></span>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Project-Wide Search & Replace Modal -->
+  <div class="modal-overlay hidden" id="global-search-modal">
+    <div class="modal-card modal-lg search-modal-card">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <h3>Cerca e Sostituisci nel Progetto</h3>
+        </div>
+        <button class="close-modal-btn" id="btn-close-global-search">✕</button>
+      </div>
+      <div class="modal-body search-modal-body">
+        <div class="search-inputs-container">
+          <!-- Search Row -->
+          <div class="search-input-row">
+            <div class="search-field-wrapper">
+              <svg class="search-input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input type="text" id="global-search-input" placeholder="Cerca in tutti i file (.tex, .bib, .sty)..." autocomplete="off">
+            </div>
+            <div class="search-options-group">
+              <button class="search-opt-btn" id="search-opt-case" title="Maiuscole/Minuscole (Match Case)">Aa</button>
+              <button class="search-opt-btn" id="search-opt-word" title="Parola Intera (Whole Word)">\b</button>
+              <button class="search-opt-btn" id="search-opt-regex" title="Espressione Regolare (Regex)">.*</button>
+            </div>
+            <button class="btn btn-primary" id="btn-exec-search">
+              <span>Cerca</span>
+            </button>
+          </div>
+
+          <!-- Replace Row -->
+          <div class="search-input-row">
+            <div class="search-field-wrapper">
+              <svg class="search-input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+              <input type="text" id="global-replace-input" placeholder="Sostituisci con..." autocomplete="off">
+            </div>
+            <button class="btn btn-secondary" id="btn-exec-replace-all" title="Sostituisci tutte le occorrenze in tutti i file">
+              <span>Sostituisci Tutto</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="search-results-summary" id="search-results-summary">
+          Digita una parola e premi Invio o fai clic su Cerca per scansionare il progetto.
+        </div>
+
+        <div class="search-results-list" id="search-results-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Version History & Snapshots Modal -->
+  <div class="modal-overlay hidden" id="history-modal">
+    <div class="modal-card modal-lg history-modal-card">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+          <h3>Cronologia Revisioni & Snapshot</h3>
+        </div>
+        <button class="close-modal-btn" id="btn-close-history">✕</button>
+      </div>
+      <div class="modal-body history-modal-body">
+        <!-- Create Snapshot Section -->
+        <div class="history-create-box">
+          <div class="history-create-header">Crea un Punto di Ripristino (Snapshot Manuale)</div>
+          <div class="history-create-row">
+            <input type="text" id="history-snap-name" placeholder="Nome versione (es. Bozza inviata al relatore, Pre-revisione biblio)">
+            <input type="text" id="history-snap-desc" placeholder="Descrizione opzionale...">
+            <button class="btn btn-primary" id="btn-create-snapshot">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <span>Salva Snapshot</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="history-list-header">
+          <span>Punti di Ripristino Salvati</span>
+          <button class="btn-refresh-history" id="btn-refresh-history" title="Aggiorna lista">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+          </button>
+        </div>
+
+        <div class="history-timeline-list" id="history-timeline-list">
+          <div style="color:var(--text-muted);font-size:13px;padding:12px 0;">Caricamento cronologia in corso...</div>
         </div>
       </div>
     </div>

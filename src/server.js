@@ -130,7 +130,11 @@ export function createServer(options = {}) {
   function getOrCreateRoom(roomName) {
     const cleanName = encodeURIComponent(roomName || 'default');
     if (!rooms.has(cleanName)) {
-      rooms.set(cleanName, new Room(cleanName, dataDir));
+      const room = new Room(cleanName, dataDir);
+      if (options.projectDir) {
+        room.projectDir = path.resolve(options.projectDir);
+      }
+      rooms.set(cleanName, room);
     }
     return rooms.get(cleanName);
   }
@@ -270,6 +274,44 @@ export function createServer(options = {}) {
     } else {
       res.status(404).json({ error: 'PDF non ancora compilato. Premi su Compila.' });
     }
+  });
+
+  // Serve any file or image asset directly from the room workspace or Yjs doc
+  app.get(/^\/api\/file\/([^\/]+)\/(.+)$/, (req, res) => {
+    const roomName = decodeURIComponent(req.params[0]);
+    const filePath = decodeURIComponent(req.params[1]);
+    const room = rooms.get(roomName) || getOrCreateRoom(roomName);
+    const cleanPath = path.normalize(filePath).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '');
+
+    const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+    for (const tDir of targetDirs) {
+      const fullPath = path.join(tDir, cleanPath);
+      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+        return res.sendFile(path.resolve(fullPath));
+      }
+    }
+
+    // Check filesMap in memory
+    const filesMap = room.doc.getMap('files');
+    const fileEntry = filesMap.get(cleanPath);
+    if (fileEntry && fileEntry.data) {
+      const buffer = Buffer.from(fileEntry.data, 'base64');
+      const ext = path.extname(cleanPath).toLowerCase();
+      const mimeTypes = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.svg': 'image/svg+xml',
+        '.webp': 'image/webp',
+        '.bmp': 'image/bmp',
+        '.pdf': 'application/pdf'
+      };
+      res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
+      return res.send(buffer);
+    }
+
+    res.status(404).json({ error: 'File non trovato' });
   });
 
   // Network and Tailscale discovery
@@ -462,6 +504,230 @@ export function createServer(options = {}) {
     }
   });
 
+  // ================= Version History & Snapshot API =================
+  function getSnapshotsFile(roomName) {
+    const clean = encodeURIComponent(roomName || 'default');
+    return path.join(dataDir, `snapshots_${clean}.json`);
+  }
+
+  function readSnapshots(roomName) {
+    const file = getSnapshotsFile(roomName);
+    if (!fs.existsSync(file)) return [];
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      return [];
+    }
+  }
+
+  function writeSnapshots(roomName, list) {
+    const file = getSnapshotsFile(roomName);
+    fs.writeFileSync(file, JSON.stringify(list, null, 2), 'utf8');
+  }
+
+  // List all snapshots for a room
+  app.get('/api/snapshots/:roomName', (req, res) => {
+    try {
+      const list = readSnapshots(req.params.roomName);
+      const summaries = list.map(s => ({
+        id: s.id,
+        name: s.name,
+        timestamp: s.timestamp,
+        author: s.author,
+        description: s.description,
+        filesCount: s.filesCount || (s.files ? s.files.length : 0)
+      })).sort((a, b) => b.timestamp - a.timestamp);
+      res.json({ success: true, snapshots: summaries });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Create a new snapshot
+  app.post('/api/snapshots/:roomName', async (req, res) => {
+    try {
+      const { name, author, description } = req.body || {};
+      const room = getOrCreateRoom(req.params.roomName);
+      const filesMap = room.doc.getMap('files');
+      const targetDir = room.projectDir || path.join(dataDir, `workspace_${room.name}`);
+
+      const filesObj = [];
+      for (const [filePath, metadata] of filesMap.entries()) {
+        if (metadata.type === 'text') {
+          const yText = room.doc.getText(`file:${filePath}`);
+          let content = yText.toString();
+          if (!content && targetDir && fs.existsSync(path.join(targetDir, filePath))) {
+            try { content = fs.readFileSync(path.join(targetDir, filePath), 'utf8'); } catch {}
+          }
+          filesObj.push({
+            path: filePath,
+            type: 'text',
+            content
+          });
+        } else {
+          filesObj.push({
+            path: filePath,
+            type: 'binary',
+            data: metadata.data || null,
+            size: metadata.size || 0
+          });
+        }
+      }
+
+      const snapName = (name && name.trim()) ? name.trim() : `Snapshot del ${new Date().toLocaleString('it-IT')}`;
+      const newSnap = {
+        id: 'snap_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+        name: snapName,
+        author: (author && author.trim()) ? author.trim() : 'Utente',
+        description: (description && description.trim()) ? description.trim() : '',
+        timestamp: Date.now(),
+        filesCount: filesObj.length,
+        files: filesObj
+      };
+
+      const existing = readSnapshots(req.params.roomName);
+      existing.unshift(newSnap);
+      writeSnapshots(req.params.roomName, existing);
+
+      // Also create git commit checkpoint in background if Git is configured
+      if (room.projectDir) {
+        try {
+          const git = new GitSync(room.projectDir);
+          const isRepo = await git.isGitRepo();
+          if (isRepo) {
+            await git.commitChanges();
+          }
+        } catch {}
+      }
+
+      res.json({
+        success: true,
+        snapshot: {
+          id: newSnap.id,
+          name: newSnap.name,
+          timestamp: newSnap.timestamp,
+          author: newSnap.author,
+          description: newSnap.description,
+          filesCount: newSnap.filesCount
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Get single snapshot details
+  app.get('/api/snapshots/:roomName/:id', (req, res) => {
+    try {
+      const list = readSnapshots(req.params.roomName);
+      const snap = list.find(s => s.id === req.params.id);
+      if (!snap) return res.status(404).json({ success: false, error: 'Snapshot non trovato' });
+      res.json({ success: true, snapshot: snap });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Restore snapshot
+  app.post('/api/snapshots/:roomName/:id/restore', (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const list = readSnapshots(req.params.roomName);
+      const snap = list.find(s => s.id === req.params.id);
+      if (!snap) return res.status(404).json({ success: false, error: 'Snapshot non trovato' });
+
+      const filesMap = room.doc.getMap('files');
+      const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+
+      room.doc.transact(() => {
+        for (const fileItem of snap.files || []) {
+          if (fileItem.type === 'text') {
+            filesMap.set(fileItem.path, {
+              path: fileItem.path,
+              type: 'text',
+              size: (fileItem.content || '').length,
+              updated: Date.now()
+            });
+            const yText = room.doc.getText(`file:${fileItem.path}`);
+            yText.delete(0, yText.length);
+            yText.insert(0, fileItem.content || '');
+          } else {
+            filesMap.set(fileItem.path, {
+              path: fileItem.path,
+              type: 'binary',
+              size: fileItem.size || 0,
+              updated: Date.now(),
+              data: fileItem.data || null
+            });
+          }
+        }
+      }, 'restore-snapshot');
+
+      // Write files to target directories
+      for (const tDir of targetDirs) {
+        for (const fileItem of snap.files || []) {
+          try {
+            const dest = path.join(tDir, fileItem.path);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            if (fileItem.type === 'text') {
+              fs.writeFileSync(dest, fileItem.content || '', 'utf8');
+            } else if (fileItem.data) {
+              fs.writeFileSync(dest, Buffer.from(fileItem.data, 'base64'));
+            }
+          } catch (writeErr) {
+            console.warn(`[Snapshot] Could not write restored file to ${tDir}:`, writeErr.message);
+          }
+        }
+      }
+
+      res.json({
+        success: true,
+        message: `Snapshot "${snap.name}" ripristinato con successo (${snap.filesCount || snap.files.length} file).`
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Delete snapshot
+  app.delete('/api/snapshots/:roomName/:id', (req, res) => {
+    try {
+      const list = readSnapshots(req.params.roomName);
+      const filtered = list.filter(s => s.id !== req.params.id);
+      writeSnapshots(req.params.roomName, filtered);
+      res.json({ success: true, message: 'Snapshot eliminato' });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Helper to resolve raw file path from SyncTeX output to project-relative path
+  function resolveSyncTexFile(rawFile, targetDir, buildDir, pdfDir) {
+    if (!rawFile) return null;
+    let clean = rawFile.trim().replace(/\\/g, '/');
+    const normalizedTarget = path.resolve(targetDir).replace(/\\/g, '/');
+
+    // 1. Direct match with targetDir prefix
+    if (clean.toLowerCase().startsWith(normalizedTarget.toLowerCase())) {
+      return clean.slice(normalizedTarget.length).replace(/^\/+/, '');
+    }
+
+    // 2. Try resolving as relative from targetDir, pdfDir, buildDir
+    const candidates = [
+      path.resolve(targetDir, clean),
+      pdfDir ? path.resolve(pdfDir, clean) : null,
+      buildDir ? path.resolve(buildDir, clean) : null
+    ].filter(Boolean);
+
+    for (const cand of candidates) {
+      if (fs.existsSync(cand)) {
+        return path.relative(targetDir, cand).replace(/\\/g, '/').replace(/^\/+/, '');
+      }
+    }
+
+    return clean.replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
   // SyncTeX Backward Search (PDF Coordinates -> Source LaTeX File & Line)
   app.post('/api/synctex/backward/:roomName', async (req, res) => {
     try {
@@ -498,23 +764,120 @@ export function createServer(options = {}) {
           return res.json({ success: false, message: 'Nessun punto di sincronizzazione trovato per questa posizione.' });
         }
 
-        let rawFile = inputMatch[1].trim().replace(/\\/g, '/');
-        const normalizedTarget = path.resolve(targetDir).replace(/\\/g, '/');
-        let relFile = rawFile;
-        if (rawFile.toLowerCase().startsWith(normalizedTarget.toLowerCase())) {
-          relFile = rawFile.slice(normalizedTarget.length);
-        }
-        relFile = relFile.replace(/^\/+/, '').replace(/^\.\//, '');
+        const rawFile = inputMatch[1];
+        const relFile = resolveSyncTexFile(rawFile, targetDir, buildDir, path.dirname(pdfPath));
 
         res.json({
           success: true,
           file: relFile,
+          rawFile: rawFile.trim(),
           line: parseInt(lineMatch[1], 10),
           column: columnMatch ? Math.max(1, parseInt(columnMatch[1], 10)) : 1
         });
       });
     } catch (err) {
       res.status(500).json({ success: false, message: 'Errore SyncTeX: ' + err.message });
+    }
+  });
+
+  // SyncTeX Forward Search (Source File & Line/Column -> PDF Page & Coordinates)
+  app.post('/api/synctex/forward/:roomName', async (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const { file, line, column } = req.body || {};
+      const targetDir = room.projectDir || path.resolve(dataDir, `workspace_${room.name}`);
+
+      // Locate PDF file
+      let pdfPath = room.lastCompileResult?.pdfPath;
+      if (!pdfPath || !fs.existsSync(pdfPath)) {
+        const buildDir = path.join(targetDir, 'build');
+        if (fs.existsSync(buildDir)) {
+          const files = fs.readdirSync(buildDir).filter(f => f.endsWith('.pdf'));
+          if (files.length > 0) pdfPath = path.join(buildDir, files[0]);
+        }
+      }
+
+      if (!pdfPath || !fs.existsSync(pdfPath)) {
+        return res.status(404).json({ success: false, message: 'PDF non trovato. Compila prima il progetto.' });
+      }
+
+      const buildDir = path.dirname(pdfPath);
+      const targetLine = Math.max(1, parseInt(line, 10) || 1);
+      const targetCol = Math.max(0, parseInt(column, 10) || 0);
+
+      const targetFile = file || room.lastCompileResult?.compiledFile || room.mainFile || 'main.tex';
+      const cleanFile = targetFile.replace(/\\/g, '/').replace(/^\/+/, '');
+      const { execFile } = await import('node:child_process');
+
+      // Helper to execute synctex view with fallback to nearby lines (if targetLine is a comment or blank line)
+      const trySyncView = (inputPath, lineNum) => {
+        return new Promise((resolve) => {
+          const synctexArg = `${lineNum}:${targetCol}:${inputPath}`;
+          execFile('synctex', ['view', '-i', synctexArg, '-o', pdfPath, '-d', buildDir], { cwd: targetDir }, (err, stdout, stderr) => {
+            const out = stdout || stderr || '';
+            const pageMatch = out.match(/Page:(\d+)/i);
+            const xMatch = out.match(/x:([\d.-]+)/i);
+            const yMatch = out.match(/y:([\d.-]+)/i);
+            const hMatch = out.match(/h:([\d.-]+)/i);
+            const vMatch = out.match(/v:([\d.-]+)/i);
+            const widthMatch = out.match(/W:([\d.-]+)/i);
+            const heightMatch = out.match(/H:([\d.-]+)/i);
+
+            if (pageMatch && yMatch) {
+              resolve({
+                page: parseInt(pageMatch[1], 10),
+                x: xMatch ? parseFloat(xMatch[1]) : 72,
+                y: parseFloat(yMatch[1]),
+                h: hMatch ? parseFloat(hMatch[1]) : null,
+                v: vMatch ? parseFloat(vMatch[1]) : null,
+                width: widthMatch ? parseFloat(widthMatch[1]) : null,
+                height: heightMatch ? parseFloat(heightMatch[1]) : null
+              });
+            } else {
+              resolve(null);
+            }
+          });
+        });
+      };
+
+      // Try multiple path formats: relative with ./, relative, basename
+      const candidatePaths = [
+        cleanFile,
+        `./${cleanFile}`,
+        path.basename(cleanFile)
+      ];
+
+      let match = null;
+      for (const p of candidatePaths) {
+        match = await trySyncView(p, targetLine);
+        if (match) break;
+      }
+
+      // If exact line had no match (e.g., blank line or comment), search nearby lines up to ±5
+      if (!match) {
+        for (let offset = 1; offset <= 5; offset++) {
+          if (targetLine - offset >= 1) {
+            match = await trySyncView(cleanFile, targetLine - offset);
+            if (match) break;
+          }
+          match = await trySyncView(cleanFile, targetLine + offset);
+          if (match) break;
+        }
+      }
+
+      if (match) {
+        return res.json({
+          success: true,
+          ...match
+        });
+      }
+
+      res.json({
+        success: false,
+        message: 'Nessuna corrispondenza visiva trovata per questa posizione.'
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, message: 'Errore SyncTeX Forward: ' + err.message });
     }
   });
 
