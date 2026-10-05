@@ -551,6 +551,36 @@ export function createServer(options = {}) {
       const filesMap = room.doc.getMap('files');
       const targetDir = room.projectDir || path.join(dataDir, `workspace_${room.name}`);
 
+      // Scan targetDir to ensure any physical files on disk are captured
+      if (targetDir && fs.existsSync(targetDir)) {
+        const scanDir = (dir, base = '') => {
+          const items = fs.readdirSync(dir, { withFileTypes: true });
+          for (const item of items) {
+            const rel = path.join(base, item.name).replace(/\\/g, '/');
+            if (item.isDirectory()) {
+              if (item.name !== 'node_modules' && item.name !== '.git' && item.name !== 'build') {
+                scanDir(path.join(dir, item.name), rel);
+              }
+            } else if (item.isFile()) {
+              if (!filesMap.has(rel)) {
+                const ext = path.extname(rel).toLowerCase();
+                const isBin = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.pdf'].includes(ext);
+                if (isBin) {
+                  filesMap.set(rel, { path: rel, type: 'binary', size: fs.statSync(path.join(dir, item.name)).size, updated: Date.now() });
+                } else {
+                  const txt = fs.readFileSync(path.join(dir, item.name), 'utf8');
+                  filesMap.set(rel, { path: rel, type: 'text', size: txt.length, updated: Date.now() });
+                  const yt = room.doc.getText(`file:${rel}`);
+                  yt.delete(0, yt.length);
+                  yt.insert(0, txt);
+                }
+              }
+            }
+          }
+        };
+        try { scanDir(targetDir); } catch {}
+      }
+
       const filesObj = [];
       for (const [filePath, metadata] of filesMap.entries()) {
         if (metadata.type === 'text') {

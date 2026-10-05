@@ -104,13 +104,15 @@ describe('Extra Features 2: Smart Autocomplete, Global Search & Version History'
       year = {1994}
     }`;
 
-    const bibRegex = /@(\w+)\s*\{\s*([^,]+),([\s\S]*?)(?=\n@|\s*$)/g;
+    const rawEntries = bibSample.split(/(?=@\w+\s*\{)/);
     const entries = [];
-    let match;
-    while ((match = bibRegex.exec(bibSample)) !== null) {
-      const type = match[1].toLowerCase();
-      const key = match[2].trim();
-      const body = match[3];
+    for (const raw of rawEntries) {
+      const headerMatch = raw.match(/@(\w+)\s*\{\s*([^,\s]+)\s*,([\s\S]*)/);
+      if (!headerMatch) continue;
+
+      const type = headerMatch[1].toLowerCase();
+      const key = headerMatch[2].trim();
+      const body = headerMatch[3];
 
       const getField = (name) => {
         const reg = new RegExp(`${name}\\s*=\\s*[{"]([^}"]+)[}"]|${name}\\s*=\\s*([0-9a-zA-Z]+)`, 'i');
