@@ -3360,7 +3360,27 @@ async function handlePastedImage(file) {
     }
   }
 
-  const fileName = `figures/${baseName}_${timestamp}.${ext}`;
+  // Determine compiling main document directory
+  const activeMain = state.mainFile || (state.settingsMap && state.settingsMap.get('mainFile')) || state.currentFile || 'main.tex';
+  const normMain = activeMain.replace(/\\/g, '/');
+  const lastSlash = normMain.lastIndexOf('/');
+  const mainDir = lastSlash !== -1 ? normMain.substring(0, lastSlash) : '';
+
+  // Determine subfolder inside mainDir (figures, images, or img)
+  let subFolder = 'figures';
+  if (state.filesMap) {
+    const prefix = mainDir ? `${mainDir}/` : '';
+    const keys = Array.from(state.filesMap.keys());
+    if (keys.some(k => k.startsWith(`${prefix}images/`))) {
+      subFolder = 'images';
+    } else if (keys.some(k => k.startsWith(`${prefix}img/`))) {
+      subFolder = 'img';
+    }
+  }
+
+  const projectTargetFolder = mainDir ? `${mainDir}/${subFolder}` : subFolder;
+  const fileName = `${projectTargetFolder}/${baseName}_${timestamp}.${ext}`;
+  const latexRelativePath = `${subFolder}/${baseName}_${timestamp}.${ext}`;
 
   const reader = new FileReader();
   reader.onload = async (ev) => {
@@ -3377,7 +3397,8 @@ async function handlePastedImage(file) {
       });
       const data = await res.json();
       if (data.success) {
-        state.expandedFolders.add('figures');
+        if (mainDir) state.expandedFolders.add(mainDir);
+        state.expandedFolders.add(projectTargetFolder);
 
         // Immediately update state.filesMap locally for instantaneous file tree update
         if (state.filesMap) {
@@ -3413,7 +3434,7 @@ async function handlePastedImage(file) {
               ? selection
               : new state.monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
 
-            const snippet = `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${fileName}}\n  \\caption{Didascalia}\n  \\label{fig:${baseName}_${timestamp}}\n\\end{figure}\n`;
+            const snippet = `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{${latexRelativePath}}\n  \\caption{Didascalia}\n  \\label{fig:${baseName}_${timestamp}}\n\\end{figure}\n`;
 
             state.editor.executeEdits('paste-image', [{
               range: insertRange,

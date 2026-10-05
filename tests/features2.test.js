@@ -205,4 +205,45 @@ Come mostrato in Figura \\ref{fig:arch}...
     const servedBuf = Buffer.from(await getRes.arrayBuffer());
     expect(servedBuf).toEqual(pngBytes);
   });
+
+  it('5. Subfolder Main Document Image Placement: resolves images to <mainDir>/figures/ and relative LaTeX path', async () => {
+    const mainFile = 'Fondamenti di Logica/FondamentiDiLogica.tex';
+    const normMain = mainFile.replace(/\\/g, '/');
+    const lastSlash = normMain.lastIndexOf('/');
+    const mainDir = lastSlash !== -1 ? normMain.substring(0, lastSlash) : '';
+    const subFolder = 'figures';
+    const projectTargetFolder = mainDir ? `${mainDir}/${subFolder}` : subFolder;
+    const imageName = 'fig_sample.png';
+    const fileName = `${projectTargetFolder}/${imageName}`;
+    const latexRelativePath = `${subFolder}/${imageName}`;
+
+    expect(mainDir).toBe('Fondamenti di Logica');
+    expect(projectTargetFolder).toBe('Fondamenti di Logica/figures');
+    expect(fileName).toBe('Fondamenti di Logica/figures/fig_sample.png');
+    expect(latexRelativePath).toBe('figures/fig_sample.png');
+
+    // Upload through API to verify recursive folder creation on disk and serving
+    const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const res = await fetch(`http://127.0.0.1:19993/api/upload/${TEST_ROOM}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: fileName,
+        isText: false,
+        base64: pngBytes.toString('base64')
+      })
+    });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.success).toBe(true);
+
+    const diskPath = path.join(TEST_DIR, fileName);
+    expect(fs.existsSync(diskPath)).toBe(true);
+    expect(fs.readFileSync(diskPath)).toEqual(pngBytes);
+
+    const getRes = await fetch(`http://127.0.0.1:19993/api/file/${TEST_ROOM}/${encodeURIComponent(fileName)}`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get('content-type')).toContain('image/png');
+  });
 });
+
