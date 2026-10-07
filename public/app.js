@@ -378,6 +378,9 @@ function initMonaco() {
           // Comments (% ...)
           [/%.*$/, 'comment'],
 
+          // Double backslash (newline in LaTeX \\ or \\[1.5ex]) must come before \[ display math
+          [/\\\\/, 'delimiter.escape'],
+
           // Display math $$ ... $$
           [/\$\$/, { token: 'delimiter.math', next: '@displayMathDollar' }],
           // Display math \[ ... \]
@@ -3228,8 +3231,8 @@ function detectMathAtOffset(text, offset) {
     }
   }
 
-  // 3. Bracket math: \[ ... \]
-  const bracketRegex = /\\\[([\s\S]*?)\\\]/g;
+  // 3. Bracket math: \[ ... \] (ensure \[ is not preceded by another backslash, e.g. \\[1.5ex])
+  const bracketRegex = /(?<!\\)\\\[([\s\S]*?)(?<!\\)\\\]/g;
   while ((match = bracketRegex.exec(text)) !== null) {
     const start = match.index;
     const end = match.index + match[0].length;
