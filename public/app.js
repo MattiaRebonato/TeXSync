@@ -28,6 +28,7 @@ const state = {
   autoCompile: false,
   autoCompileTimer: null,
   zoomLevel: 100,
+  lastPdfPosition: null,
   expandedFolders: new Set(['sections', 'figures', 'chapters']),
   peerDecorations: new Map(),
   errorDecorations: [],
@@ -83,6 +84,8 @@ const btnZoomIn = document.getElementById('btn-zoom-in');
 const btnZoomOut = document.getElementById('btn-zoom-out');
 const zoomLabel = document.getElementById('zoom-label');
 const btnRefreshPdf = document.getElementById('btn-refresh-pdf');
+const btnOpenPdfTab = document.getElementById('btn-open-pdf-tab');
+const drawerBtnOpenPdfTab = document.getElementById('drawer-btn-open-pdf-tab');
 const btnCollapsePreview = document.getElementById('btn-collapse-preview');
 const btnExpandPreview = document.getElementById('btn-expand-preview');
 const resizer = document.getElementById('resizer');
@@ -544,6 +547,25 @@ function initMonaco() {
     if (editorDomNode) {
       editorDomNode.addEventListener('paste', handleGlobalPaste, true);
     }
+
+    // Ctrl + Click forward search (SyncTeX forward from editor text to PDF)
+    state.editor.onMouseDown((e) => {
+      if ((e.event.ctrlKey || e.event.metaKey) && e.target && e.target.position) {
+        e.event.preventDefault();
+        e.event.stopPropagation();
+        const pos = e.target.position;
+        state.editor.setPosition(pos);
+        state.editor.focus();
+        switchPreviewTab('pdf-view');
+        if (btnExpandPreview && !btnExpandPreview.classList.contains('hidden')) {
+          btnExpandPreview.click();
+        }
+        if (window.innerWidth <= 768) {
+          switchMobileView('preview');
+        }
+        syncPdfToEditorPosition(state.currentFile, pos.lineNumber, pos.column);
+      }
+    });
 
     // Custom helper for typing LaTeX formulas: typing '[' after '\' expands to \[ \] instead of \[]
     state.editor.onKeyDown((e) => {
@@ -1628,6 +1650,125 @@ function populateMainDocSelects() {
   }
 }
 
+async function deleteFile(filePath) {
+  try {
+    await fetch(`/api/file-delete/${encodeURIComponent(state.roomName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: filePath })
+    });
+  } catch (err) {
+    console.warn('[Delete file] Server error:', err.message);
+  }
+
+  state.doc.transact(() => {
+    state.filesMap.delete(filePath);
+    const folderPrefix = filePath + '/';
+    for (const k of Array.from(state.filesMap.keys())) {
+      if (k.startsWith(folderPrefix)) {
+        state.filesMap.delete(k);
+      }
+    }
+  }, 'web-ui');
+
+  if (state.currentFile === filePath || state.currentFile.startsWith(filePath + '/')) {
+    const remaining = Array.from(state.filesMap.keys()).filter((k) => !k.endsWith('/.gitkeep'));
+    selectFile(remaining[0] || 'main.tex');
+  }
+  renderFileTree();
+  showToast(`🗑️ "${filePath}" eliminato con successo.`);
+}
+
+async function renameFile(oldPath, newPath) {
+  if (!oldPath || !newPath || oldPath === newPath) return;
+
+  try {
+    await fetch(`/api/file-rename/${encodeURIComponent(state.roomName)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPath, newPath })
+    });
+  } catch (err) {
+    console.warn('[Rename file] Server error:', err.message);
+  }
+
+  state.doc.transact(() => {
+    if (state.filesMap.has(oldPath)) {
+      const meta = state.filesMap.get(oldPath) || {};
+      if (meta.type === 'text') {
+        const oldYText = state.doc.getText(`file:${oldPath}`);
+        const text = oldYText.toString();
+        const newYText = state.doc.getText(`file:${newPath}`);
+        newYText.delete(0, newYText.length);
+        newYText.insert(0, text);
+        oldYText.delete(0, oldYText.length);
+
+        state.filesMap.set(newPath, {
+          ...meta,
+          path: newPath,
+          size: text.length,
+          updated: Date.now()
+        });
+      } else {
+        state.filesMap.set(newPath, {
+          ...meta,
+          path: newPath,
+          updated: Date.now()
+        });
+      }
+      state.filesMap.delete(oldPath);
+    }
+
+    const folderPrefix = oldPath + '/';
+    for (const k of Array.from(state.filesMap.keys())) {
+      if (k.startsWith(folderPrefix)) {
+        const renamedKey = newPath + '/' + k.slice(folderPrefix.length);
+        const meta = state.filesMap.get(k) || {};
+        if (meta.type === 'text') {
+          const oldYText = state.doc.getText(`file:${k}`);
+          const text = oldYText.toString();
+          const newYText = state.doc.getText(`file:${renamedKey}`);
+          newYText.delete(0, newYText.length);
+          newYText.insert(0, text);
+          oldYText.delete(0, oldYText.length);
+          state.filesMap.set(renamedKey, { ...meta, path: renamedKey, size: text.length, updated: Date.now() });
+        } else {
+          state.filesMap.set(renamedKey, { ...meta, path: renamedKey, updated: Date.now() });
+        }
+        state.filesMap.delete(k);
+      }
+    }
+  }, 'web-ui');
+
+  if (state.currentFile === oldPath) {
+    state.currentFile = newPath;
+    if (currentOpenFile) currentOpenFile.textContent = newPath;
+  } else if (state.currentFile.startsWith(oldPath + '/')) {
+    state.currentFile = newPath + '/' + state.currentFile.slice((oldPath + '/').length);
+    if (currentOpenFile) currentOpenFile.textContent = state.currentFile;
+  }
+
+  if (state.mainFile === oldPath) {
+    state.mainFile = newPath;
+  }
+
+  renderFileTree();
+  showToast(`✏️ Rinominato in "${newPath}"!`);
+}
+
+function moveFileToFolder(sourcePath, targetFolder) {
+  if (!sourcePath) return;
+  const fileName = sourcePath.split('/').pop();
+  const cleanTarget = targetFolder ? targetFolder.replace(/^\/+/, '').replace(/\/+$/, '') : '';
+  const newPath = cleanTarget ? `${cleanTarget}/${fileName}` : fileName;
+  if (newPath === sourcePath) return;
+
+  if (state.filesMap.has(newPath)) {
+    if (!confirm(`Il file "${newPath}" esiste già. Vuoi sovrascriverlo?`)) return;
+  }
+  renameFile(sourcePath, newPath);
+}
+
 function renderFileTree() {
   fileTree.innerHTML = '';
   const hierarchy = buildFileHierarchy(state.filesMap);
@@ -1658,7 +1799,8 @@ function renderFileTree() {
     sorted.forEach((item) => {
       if (item.isDirectory) {
         const folderDiv = document.createElement('div');
-        folderDiv.className = 'tree-node';
+        folderDiv.className = 'tree-node is-dir';
+        folderDiv.dataset.folderPath = item.path;
 
         const isOpen = state.expandedFolders.has(item.path);
 
@@ -1672,6 +1814,7 @@ function renderFileTree() {
           </div>
           <div class="tree-row-actions">
             <button class="tree-action-btn" title="Crea file in questa cartella">+</button>
+            <button class="tree-action-btn rename-btn" title="Rinomina cartella">✏️</button>
             <button class="tree-action-btn danger" title="Elimina cartella">✕</button>
           </div>
         `;
@@ -1685,7 +1828,7 @@ function renderFileTree() {
           renderFileTree();
         });
 
-        row.querySelector('.tree-action-btn:not(.danger)').addEventListener('click', (e) => {
+        row.querySelector('.tree-action-btn:not(.danger):not(.rename-btn)').addEventListener('click', (e) => {
           e.stopPropagation();
           const fileName = prompt(`Nuovo file in "${item.name}/" (es. intro.tex):`, 'nuovo_file.tex');
           if (fileName) {
@@ -1694,16 +1837,43 @@ function renderFileTree() {
           }
         });
 
+        row.querySelector('.rename-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          const newName = prompt(`Rinomina la cartella "${item.name}" in:`, item.name);
+          if (newName && newName.trim() && newName.trim() !== item.name) {
+            const cleanNewName = newName.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+            const parentDir = item.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) : '';
+            const targetNewPath = parentDir ? `${parentDir}/${cleanNewName}` : cleanNewName;
+            renameFile(item.path, targetNewPath);
+          }
+        });
+
         row.querySelector('.tree-action-btn.danger').addEventListener('click', (e) => {
           e.stopPropagation();
           if (confirm(`Eliminare la cartella "${item.name}" e tutti i suoi file?`)) {
-            state.doc.transact(() => {
-              for (const key of state.filesMap.keys()) {
-                if (key.startsWith(item.path + '/') || key === item.path) {
-                  state.filesMap.delete(key);
-                }
-              }
-            }, 'web-ui');
+            deleteFile(item.path);
+          }
+        });
+
+        // Drag & Drop onto Folder
+        row.addEventListener('dragover', (e) => {
+          if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'move';
+            row.classList.add('drag-over');
+          }
+        });
+        row.addEventListener('dragleave', (e) => {
+          row.classList.remove('drag-over');
+        });
+        row.addEventListener('drop', (e) => {
+          const src = e.dataTransfer.getData('application/x-texsync-file');
+          if (src) {
+            e.preventDefault();
+            e.stopPropagation();
+            row.classList.remove('drag-over');
+            moveFileToFolder(src, item.path);
           }
         });
 
@@ -1722,6 +1892,8 @@ function renderFileTree() {
         const isMain = isTex && item.path === state.mainFile;
 
         row.className = `tree-row ${isActive ? 'active' : ''}`;
+        row.draggable = true;
+        row.dataset.filePath = item.path;
         row.innerHTML = `
           <div class="tree-row-content">
             <span style="width:14px;flex-shrink:0;"></span>
@@ -1731,6 +1903,7 @@ function renderFileTree() {
           </div>
           <div class="tree-row-actions">
             ${isTex && !isMain ? `<button class="tree-action-btn set-main" title="Imposta come documento principale">⭐</button>` : ''}
+            <button class="tree-action-btn rename-btn" title="Rinomina file">✏️</button>
             <button class="tree-action-btn danger" title="Elimina file">✕</button>
           </div>
         `;
@@ -1747,17 +1920,39 @@ function renderFileTree() {
           });
         }
 
+        const btnRename = row.querySelector('.rename-btn');
+        if (btnRename) {
+          btnRename.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const newName = prompt(`Rinomina "${item.name}" in:`, item.name);
+            if (newName && newName.trim() && newName.trim() !== item.name) {
+              const cleanNewName = newName.trim().replace(/^\/+/, '');
+              const parentDir = item.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) : '';
+              const targetNewPath = parentDir ? `${parentDir}/${cleanNewName}` : cleanNewName;
+              renameFile(item.path, targetNewPath);
+            }
+          });
+        }
+
         row.querySelector('.tree-action-btn.danger').addEventListener('click', (e) => {
           e.stopPropagation();
-          if (confirm(`Eliminare "${item.name}"?`)) {
-            state.doc.transact(() => {
-              state.filesMap.delete(item.path);
-            }, 'web-ui');
-            if (state.currentFile === item.path) {
-              const remaining = Array.from(state.filesMap.keys()).filter((k) => !k.endsWith('/.gitkeep'));
-              selectFile(remaining[0] || 'main.tex');
-            }
+          if (confirm(`Eliminare definitivamente "${item.name}"?`)) {
+            deleteFile(item.path);
           }
+        });
+
+        // Drag & Drop: Drag start for file
+        row.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('application/x-texsync-file', item.path);
+          e.dataTransfer.setData('text/plain', item.path);
+          e.dataTransfer.effectAllowed = 'move';
+          row.classList.add('dragging');
+        });
+        row.addEventListener('dragend', () => {
+          row.classList.remove('dragging');
+          document.querySelectorAll('.drag-over, .drag-over-root').forEach((el) => {
+            el.classList.remove('drag-over', 'drag-over-root');
+          });
         });
 
         container.appendChild(row);
@@ -1766,6 +1961,32 @@ function renderFileTree() {
   }
 
   renderNode(hierarchy, fileTree);
+}
+
+// Enable dropping files to the root of fileTree
+if (fileTree) {
+  fileTree.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
+      e.preventDefault();
+      fileTree.classList.add('drag-over-root');
+    }
+  });
+  fileTree.addEventListener('dragleave', (e) => {
+    if (!fileTree.contains(e.relatedTarget)) {
+      fileTree.classList.remove('drag-over-root');
+    }
+  });
+  fileTree.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
+      fileTree.classList.remove('drag-over-root');
+      const src = e.dataTransfer.getData('application/x-texsync-file');
+      if (src && !e.target.closest('.tree-node.is-dir')) {
+        e.preventDefault();
+        e.stopPropagation();
+        moveFileToFolder(src, '');
+      }
+    }
+  });
 }
 
 function createFile(filePath) {
@@ -1920,9 +2141,9 @@ async function triggerCompile(showSuccessTab = true) {
   const targetMain = state.mainFile || 'main.tex';
   const targetEngine = state.compilerEngine || 'latexmk';
 
-  // Capture current editor cursor position and file to sync PDF after compile
-  const activeEditorFile = state.currentFile;
-  const activeCursorPos = state.editor ? state.editor.getPosition() : null;
+  // Capture current PDF viewing position to preserve across compile
+  const currentPos = getCurrentPdfPosition();
+  if (currentPos) state.lastPdfPosition = currentPos;
 
   try {
     const res = await fetch(`/api/compile/${encodeURIComponent(state.roomName)}`, {
@@ -1968,13 +2189,6 @@ async function triggerCompile(showSuccessTab = true) {
 
       if (window.innerWidth <= 768 && state.mobileView !== 'preview') {
         if (mobilePdfDot) mobilePdfDot.classList.remove('hidden');
-      }
-
-      // Sposta la visualizzazione del PDF sulla posizione della modifica nel sorgente (Forward SyncTeX)
-      if (activeEditorFile && activeCursorPos) {
-        setTimeout(() => {
-          syncPdfToEditorPosition(activeEditorFile, activeCursorPos.lineNumber, activeCursorPos.column);
-        }, 150);
       }
     } else {
       const errCount = data.errors?.length || 1;
@@ -2331,6 +2545,52 @@ if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
 }
 
+// Helpers to remember and restore the exact PDF viewing page & scroll ratio
+function getCurrentPdfPosition() {
+  const container = document.getElementById('pdf-container');
+  if (!container) return null;
+  const containerRect = container.getBoundingClientRect();
+  const pages = container.querySelectorAll('.pdf-page-wrapper');
+  if (pages.length === 0) return null;
+
+  let bestPage = 1;
+  let bestVisibleHeight = -1;
+  let pageOffsetRatio = 0;
+
+  for (const page of pages) {
+    const pageNum = parseInt(page.dataset.pageNumber, 10) || 1;
+    const pageRect = page.getBoundingClientRect();
+
+    const visibleTop = Math.max(containerRect.top, pageRect.top);
+    const visibleBottom = Math.min(containerRect.bottom, pageRect.bottom);
+    const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+
+    if (visibleHeight > bestVisibleHeight) {
+      bestVisibleHeight = visibleHeight;
+      bestPage = pageNum;
+      const scrolledIntoPage = Math.max(0, containerRect.top - pageRect.top);
+      pageOffsetRatio = pageRect.height > 0 ? (scrolledIntoPage / pageRect.height) : 0;
+    }
+  }
+
+  return { pageNumber: bestPage, pageOffsetRatio: Math.min(1, Math.max(0, pageOffsetRatio)) };
+}
+
+function restorePdfPosition(pos) {
+  if (!pos) return;
+  const container = document.getElementById('pdf-container');
+  if (!container) return;
+
+  const page = container.querySelector(`.pdf-page-wrapper[data-page-number="${pos.pageNumber}"]`);
+  if (page) {
+    const containerRect = container.getBoundingClientRect();
+    const pageRect = page.getBoundingClientRect();
+    const pageTopInScroll = (pageRect.top - containerRect.top) + container.scrollTop;
+    const targetScrollTop = pageTopInScroll + (pos.pageOffsetRatio || 0) * pageRect.height;
+    container.scrollTop = Math.max(0, targetScrollTop);
+  }
+}
+
 async function renderPdfDocument(url) {
   currentPdfUrl = url;
   emptyPdfState.style.display = 'none';
@@ -2344,7 +2604,9 @@ async function renderPdfDocument(url) {
 
   const container = document.getElementById('pdf-container');
   if (!container) return;
-  container.innerHTML = '<div class="pdf-loading-spinner">Caricamento PDF con supporto SyncTeX...</div>';
+
+  // Capture position before re-rendering
+  const savedPos = getCurrentPdfPosition() || state.lastPdfPosition;
 
   try {
     const loadingTask = window.pdfjsLib.getDocument({
@@ -2355,6 +2617,12 @@ async function renderPdfDocument(url) {
     const pdfDoc = await loadingTask.promise;
     currentPdfDoc = pdfDoc;
     await renderPdfPages(pdfDoc, (state.zoomLevel || 100) / 100);
+
+    // Restore page and scroll position across compilations
+    if (savedPos) {
+      state.lastPdfPosition = savedPos;
+      setTimeout(() => restorePdfPosition(savedPos), 30);
+    }
   } catch (err) {
     console.error('Error rendering PDF with PDF.js:', err);
     container.innerHTML = '';
@@ -2526,7 +2794,10 @@ async function syncPdfToEditorPosition(file, line, column = 1) {
       body: JSON.stringify({ file, line, column })
     });
     const data = await res.json();
-    if (!data.success || !data.page) return;
+    if (!data.success || !data.page) {
+      if (data.message) showToast(data.message, true);
+      return;
+    }
 
     const container = document.getElementById('pdf-container');
     if (!container) return;
@@ -2536,18 +2807,28 @@ async function syncPdfToEditorPosition(file, line, column = 1) {
     if (!pageWrapper) return;
 
     const zoomScale = (state.zoomLevel || 100) / 100;
-    const ptY = data.y || 72;
-    const ptX = data.x || 72;
+    const ptY = data.y || data.v || 72;
+    const ptX = data.x || data.h || 72;
 
-    // Scroll smoothly to center the target area in view
-    const targetScrollTop = pageWrapper.offsetTop + (ptY * zoomScale) - (container.clientHeight / 3);
+    const containerRect = container.getBoundingClientRect();
+    const pageRect = pageWrapper.getBoundingClientRect();
+    const pageTopInScroll = (pageRect.top - containerRect.top) + container.scrollTop;
+    const targetY = pageTopInScroll + (ptY * zoomScale);
+    const targetScrollTop = Math.max(0, targetY - (container.clientHeight / 2));
+
     container.scrollTo({
-      top: Math.max(0, targetScrollTop),
+      top: targetScrollTop,
       behavior: 'smooth'
     });
 
+    state.lastPdfPosition = {
+      pageNumber: data.page,
+      pageOffsetRatio: pageRect.height > 0 ? (ptY * zoomScale) / pageRect.height : 0
+    };
+
     // Pulse highlight marker at exact location
     showForwardHighlight(pageWrapper, ptX * zoomScale, ptY * zoomScale);
+    showToast(`🎯 SyncTeX: Pagina ${data.page}`);
   } catch (err) {
     console.warn('[SyncTeX Forward] Notice:', err.message);
   }
@@ -2572,6 +2853,35 @@ function showForwardHighlight(pageWrapper, x, y) {
     indicator.remove();
     line.remove();
   }, 2200);
+}
+
+// Open PDF in a new browser tab
+function openPdfInNewTab() {
+  const url = currentPdfUrl || `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}`;
+  window.open(url, '_blank');
+}
+
+if (btnOpenPdfTab) {
+  btnOpenPdfTab.addEventListener('click', openPdfInNewTab);
+}
+if (drawerBtnOpenPdfTab) {
+  drawerBtnOpenPdfTab.addEventListener('click', () => {
+    closeDrawer();
+    openPdfInNewTab();
+  });
+}
+
+// Continuously remember current PDF scroll position
+const pdfContainerElem = document.getElementById('pdf-container');
+if (pdfContainerElem) {
+  let scrollTrackTimer = null;
+  pdfContainerElem.addEventListener('scroll', () => {
+    if (scrollTrackTimer) clearTimeout(scrollTrackTimer);
+    scrollTrackTimer = setTimeout(() => {
+      const pos = getCurrentPdfPosition();
+      if (pos) state.lastPdfPosition = pos;
+    }, 150);
+  });
 }
 
 async function checkExistingPdf() {
@@ -2641,7 +2951,13 @@ function applyPdfZoom() {
   const scale = state.zoomLevel / 100;
   const container = document.getElementById('pdf-container');
   if (container && currentPdfDoc) {
-    renderPdfPages(currentPdfDoc, scale);
+    const savedPos = getCurrentPdfPosition() || state.lastPdfPosition;
+    renderPdfPages(currentPdfDoc, scale).then(() => {
+      if (savedPos) {
+        state.lastPdfPosition = savedPos;
+        setTimeout(() => restorePdfPosition(savedPos), 20);
+      }
+    });
   } else if (pdfFrame) {
     pdfFrame.style.transform = `scale(${scale})`;
     pdfFrame.style.transformOrigin = 'top center';
@@ -3481,16 +3797,19 @@ document.addEventListener('paste', handleGlobalPaste, true);
 function setupImageDrop(element) {
   if (!element) return;
   element.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) return;
     e.preventDefault();
     e.stopPropagation();
     element.style.outline = '2px dashed #10b981';
   });
   element.addEventListener('dragleave', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) return;
     e.preventDefault();
     e.stopPropagation();
     element.style.outline = 'none';
   });
   element.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) return;
     e.preventDefault();
     e.stopPropagation();
     element.style.outline = 'none';

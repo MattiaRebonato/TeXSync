@@ -742,8 +742,36 @@ body {
   color: var(--text-main);
 }
 
+.tree-action-btn.rename-btn:hover {
+  color: var(--overleaf-green);
+}
+
 .tree-action-btn.danger:hover {
   color: var(--accent-red);
+}
+
+/* File Tree Drag & Drop Moving */
+.tree-row[draggable="true"] {
+  cursor: grab;
+}
+
+.tree-row.dragging {
+  opacity: 0.45;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: grabbing;
+}
+
+.tree-row.drag-over,
+.tree-node.drag-over > .tree-row {
+  background: rgba(16, 185, 129, 0.18) !important;
+  outline: 1.5px dashed var(--overleaf-green) !important;
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+
+.file-tree.drag-over-root {
+  outline: 1.5px dashed var(--overleaf-green);
+  outline-offset: -2px;
 }
 
 /* File Type Specific Icon Colors */
@@ -1326,8 +1354,10 @@ body {
 .errors-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px 0 14px;
+  gap: 6px;
+  padding: 10px 14px 0 14px;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
 .error-card {
@@ -1335,9 +1365,11 @@ body {
   border: 1px solid var(--border-subtle);
   border-left: 4px solid var(--accent-red);
   border-radius: 6px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   transition: all 0.15s ease;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .error-card:hover {
@@ -1356,7 +1388,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
@@ -1365,13 +1397,13 @@ body {
   color: #f87171;
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-family: var(--font-mono);
 }
 
 .error-file-badge {
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-family: var(--font-mono);
 }
 
@@ -1379,9 +1411,9 @@ body {
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.35);
   color: #fbbf24;
-  padding: 3px 9px;
+  padding: 2px 7px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -1398,36 +1430,42 @@ body {
 }
 
 .error-card-msg {
-  font-size: 12.5px;
+  font-size: 11.5px;
   color: var(--text-main);
-  margin-top: 6px;
+  margin-top: 4px;
   font-family: var(--font-mono);
-  line-height: 1.45;
+  line-height: 1.4;
   word-break: break-word;
+  max-height: 70px;
+  overflow-y: auto;
 }
 
 .error-card-snippet {
-  margin-top: 6px;
+  margin-top: 5px;
   background: #090a0d;
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #e2e8f0;
   border: 1px solid rgba(255, 255, 255, 0.08);
   overflow-x: auto;
+  max-height: 75px;
+  overflow-y: auto;
   font-family: var(--font-mono);
 }
 
 .error-assist-panel {
-  margin-top: 10px;
+  margin-top: 8px;
   background: linear-gradient(180deg, #181c24 0%, #12141a 100%);
   border: 1px solid rgba(245, 158, 11, 0.3);
   border-radius: 6px;
-  padding: 12px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   cursor: default;
+  max-height: 180px;
+  overflow-y: auto;
 }
 
 .error-assist-panel.hidden {
@@ -1495,10 +1533,11 @@ body {
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   overflow: hidden;
-  margin: 12px 14px;
+  margin: 10px 14px;
   flex: 1;
   display: flex;
   flex-direction: column;
+  max-height: 38vh;
 }
 
 .logs-header {
@@ -1514,12 +1553,15 @@ body {
 }
 
 #raw-log-content {
-  padding: 14px;
+  padding: 10px 14px;
   font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #cbd5e1;
-  line-height: 1.6;
+  line-height: 1.5;
   white-space: pre-wrap;
+  max-height: 32vh;
+  overflow-y: auto;
+}
   flex: 1;
   overflow-y: auto;
   max-height: calc(100vh - 200px);
@@ -1956,8 +1998,11 @@ body {
   bottom: 18px;
   right: 22px;
   z-index: 60;
-  min-width: 280px;
-  max-width: 520px;
+  min-width: 260px;
+  max-width: 440px;
+  max-height: 250px;
+  display: flex;
+  flex-direction: column;
   background: rgba(18, 20, 26, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -1985,9 +2030,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 6px 10px;
   background: rgba(26, 30, 40, 0.95);
   border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 .math-popup-title {
@@ -2036,31 +2082,46 @@ body {
 }
 
 .math-popup-body {
-  padding: 16px 20px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow-x: auto;
-  min-height: 48px;
+  overflow-y: auto;
+  min-height: 38px;
+  max-height: 150px;
   color: #f8fafc;
-  font-size: 17px;
+  font-size: 15px;
   background: #111317;
+  flex: 1;
 }
 
 .math-popup-body .katex-display {
-  margin: 0.3em 0;
+  margin: 0.15em 0;
+}
+
+.math-popup-body .katex-error {
+  font-size: 11px !important;
+  color: #f87171 !important;
+  max-height: 65px;
+  overflow-y: auto;
+  display: block;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
 }
 
 .math-popup-source {
-  padding: 6px 12px;
+  padding: 5px 10px;
   background: #0d0e12;
   border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 10.5px;
   font-family: var(--font-mono);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .tool-btn.active-toggle {
@@ -2490,6 +2551,7 @@ kbd {
 
 /* ================= Interactive PDF Canvas & SyncTeX Viewer ================= */
 .pdf-container {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -372,6 +372,166 @@ export function createServer(options = {}) {
     res.json({ success: true, path: cleanPath });
   });
 
+  // Delete file or folder and propagate to filesystem and Yjs doc
+  app.post('/api/file-delete/:roomName', (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const { path: rawPath } = req.body || {};
+      if (!rawPath) return res.status(400).json({ error: 'Path is required' });
+
+      const cleanPath = path.normalize(rawPath).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '').replace(/\\/g, '/');
+      const filesMap = room.doc.getMap('files');
+
+      // 1. Delete from Yjs doc
+      room.doc.transact(() => {
+        // Direct file match
+        if (filesMap.has(cleanPath)) {
+          filesMap.delete(cleanPath);
+          const yText = room.doc.getText(`file:${cleanPath}`);
+          if (yText.length > 0) yText.delete(0, yText.length);
+        }
+        // Folder prefix match
+        const folderPrefix = cleanPath + '/';
+        for (const k of Array.from(filesMap.keys())) {
+          if (k.startsWith(folderPrefix)) {
+            filesMap.delete(k);
+            const yt = room.doc.getText(`file:${k}`);
+            if (yt.length > 0) yt.delete(0, yt.length);
+          }
+        }
+      }, 'server-file-delete');
+
+      // 2. Propagate to physical filesystem
+      const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+      for (const tDir of targetDirs) {
+        try {
+          const targetPath = path.join(tDir, cleanPath);
+          if (fs.existsSync(targetPath)) {
+            const stat = fs.statSync(targetPath);
+            if (stat.isDirectory()) {
+              fs.rmSync(targetPath, { recursive: true, force: true });
+            } else {
+              fs.unlinkSync(targetPath);
+            }
+          }
+        } catch (err) {
+          console.warn(`[Server] Error removing file on disk (${tDir}/${cleanPath}):`, err.message);
+        }
+      }
+
+      res.json({ success: true, path: cleanPath });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // Rename or move file / folder and propagate to filesystem and Yjs doc
+  app.post('/api/file-rename/:roomName', (req, res) => {
+    try {
+      const room = getOrCreateRoom(req.params.roomName);
+      const { oldPath: rawOld, newPath: rawNew } = req.body || {};
+      if (!rawOld || !rawNew) return res.status(400).json({ error: 'oldPath and newPath are required' });
+
+      const cleanOld = path.normalize(rawOld).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '').replace(/\\/g, '/');
+      const cleanNew = path.normalize(rawNew).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '').replace(/\\/g, '/');
+
+      if (cleanOld === cleanNew) {
+        return res.json({ success: true, oldPath: cleanOld, newPath: cleanNew });
+      }
+
+      const filesMap = room.doc.getMap('files');
+
+      // 1. Update in Yjs doc
+      room.doc.transact(() => {
+        // Direct single file rename
+        if (filesMap.has(cleanOld)) {
+          const oldMeta = filesMap.get(cleanOld) || {};
+          if (oldMeta.type === 'text') {
+            const oldYText = room.doc.getText(`file:${cleanOld}`);
+            const textContent = oldYText.toString();
+            const newYText = room.doc.getText(`file:${cleanNew}`);
+            newYText.delete(0, newYText.length);
+            newYText.insert(0, textContent);
+            oldYText.delete(0, oldYText.length);
+
+            filesMap.set(cleanNew, {
+              ...oldMeta,
+              path: cleanNew,
+              size: textContent.length,
+              updated: Date.now()
+            });
+          } else {
+            // Binary file
+            filesMap.set(cleanNew, {
+              ...oldMeta,
+              path: cleanNew,
+              updated: Date.now()
+            });
+          }
+          filesMap.delete(cleanOld);
+        }
+
+        // Folder rename: check prefix matches
+        const folderPrefix = cleanOld + '/';
+        for (const k of Array.from(filesMap.keys())) {
+          if (k.startsWith(folderPrefix)) {
+            const suffix = k.slice(folderPrefix.length);
+            const renamedKey = `${cleanNew}/${suffix}`;
+            const meta = filesMap.get(k) || {};
+
+            if (meta.type === 'text') {
+              const oldYText = room.doc.getText(`file:${k}`);
+              const textContent = oldYText.toString();
+              const newYText = room.doc.getText(`file:${renamedKey}`);
+              newYText.delete(0, newYText.length);
+              newYText.insert(0, textContent);
+              oldYText.delete(0, oldYText.length);
+
+              filesMap.set(renamedKey, {
+                ...meta,
+                path: renamedKey,
+                size: textContent.length,
+                updated: Date.now()
+              });
+            } else {
+              filesMap.set(renamedKey, {
+                ...meta,
+                path: renamedKey,
+                updated: Date.now()
+              });
+            }
+            filesMap.delete(k);
+          }
+        }
+      }, 'server-file-rename');
+
+      // Update mainFile pointer if mainFile was renamed
+      if (room.mainFile === cleanOld) {
+        room.mainFile = cleanNew;
+      }
+
+      // 2. Propagate to physical filesystem
+      const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+      for (const tDir of targetDirs) {
+        try {
+          const absOld = path.join(tDir, cleanOld);
+          const absNew = path.join(tDir, cleanNew);
+
+          if (fs.existsSync(absOld)) {
+            fs.mkdirSync(path.dirname(absNew), { recursive: true });
+            fs.renameSync(absOld, absNew);
+          }
+        } catch (err) {
+          console.warn(`[Server] Error renaming file on disk (${tDir}):`, err.message);
+        }
+      }
+
+      res.json({ success: true, oldPath: cleanOld, newPath: cleanNew });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // API Endpoints
   app.get('/api/status', (req, res) => {
     const roomsInfo = [];
@@ -833,7 +993,9 @@ export function createServer(options = {}) {
         return res.status(404).json({ success: false, message: 'PDF non trovato. Compila prima il progetto.' });
       }
 
-      const buildDir = path.dirname(pdfPath);
+      const buildDir = fs.existsSync(path.join(path.dirname(pdfPath), 'build'))
+        ? path.join(path.dirname(pdfPath), 'build')
+        : path.dirname(pdfPath);
       const targetLine = Math.max(1, parseInt(line, 10) || 1);
       const targetCol = Math.max(0, parseInt(column, 10) || 0);
 
@@ -855,11 +1017,11 @@ export function createServer(options = {}) {
             const widthMatch = out.match(/W:([\d.-]+)/i);
             const heightMatch = out.match(/H:([\d.-]+)/i);
 
-            if (pageMatch && yMatch) {
+            if (pageMatch && (yMatch || vMatch)) {
               resolve({
                 page: parseInt(pageMatch[1], 10),
-                x: xMatch ? parseFloat(xMatch[1]) : 72,
-                y: parseFloat(yMatch[1]),
+                x: xMatch ? parseFloat(xMatch[1]) : (hMatch ? parseFloat(hMatch[1]) : 72),
+                y: yMatch ? parseFloat(yMatch[1]) : parseFloat(vMatch[1]),
                 h: hMatch ? parseFloat(hMatch[1]) : null,
                 v: vMatch ? parseFloat(vMatch[1]) : null,
                 width: widthMatch ? parseFloat(widthMatch[1]) : null,
@@ -872,11 +1034,13 @@ export function createServer(options = {}) {
         });
       };
 
-      // Try multiple path formats: relative with ./, relative, basename
+      // Try multiple path formats: relative with ./, relative, basename, absolute
+      const absPath = path.resolve(targetDir, cleanFile).replace(/\\/g, '/');
       const candidatePaths = [
         cleanFile,
         `./${cleanFile}`,
-        path.basename(cleanFile)
+        path.basename(cleanFile),
+        absPath
       ];
 
       let match = null;
