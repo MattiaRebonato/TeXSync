@@ -104,9 +104,9 @@ export class LaTeXCompiler {
     let command = '';
     if (compiler === 'latexmk') {
       if (engine === 'xelatex') {
-        command = `latexmk -xelatex -interaction=nonstopmode -synctex=1 -f -outdir=build "${fileNameOnly}"`;
+        command = `latexmk -xelatex -interaction=nonstopmode -synctex=1 -f -g -outdir=build "${fileNameOnly}"`;
       } else {
-        command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -f -outdir=build "${fileNameOnly}"`;
+        command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -f -g -outdir=build "${fileNameOnly}"`;
       }
     } else if (engine === 'xelatex') {
       command = `xelatex -synctex=1 -interaction=nonstopmode -output-directory=build "${fileNameOnly}"`;
@@ -131,8 +131,21 @@ export class LaTeXCompiler {
     }
 
     const durationMs = Date.now() - startTime;
-    const fullLogs = `${stdout}\n${stderr}`;
-    const errors = this.parseErrors(fullLogs, targetFile);
+    let fullLogs = `${stdout}\n${stderr}`;
+    let errors = this.parseErrors(fullLogs, targetFile);
+
+    // Fallback: If no errors were parsed from stdout/stderr, inspect the build log file
+    const logFilePath = path.join(buildDir, fileNameOnly.replace(/\.tex$/i, '.log'));
+    if (errors.length === 0 && fs.existsSync(logFilePath)) {
+      try {
+        const logContent = fs.readFileSync(logFilePath, 'utf8');
+        const logErrors = this.parseErrors(logContent, targetFile);
+        if (logErrors.length > 0) {
+          errors = logErrors;
+        }
+      } catch {}
+    }
+
     const warnings = this.parseWarnings(fullLogs);
 
     // Locate PDF output
