@@ -170,6 +170,12 @@
               <span>Cronologia</span>
             </button>
 
+            <!-- Snippets Library Button -->
+            <button class="btn-editor-action" id="btn-open-snippets" title="Libreria Snippet LaTeX (Ctrl+Alt+S / F2)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              <span>Snippet</span>
+            </button>
+
             <!-- Format Code Button -->
             <button class="btn-editor-action" id="btn-format-code" title="Formatta Codice LaTeX (Shift+Alt+F)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
@@ -408,6 +414,10 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
             Cronologia & Snapshot Versioni
           </button>
+          <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-snippets">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+            Libreria Snippet LaTeX (F2)
+          </button>
           <button class="btn btn-secondary drawer-action-btn" id="drawer-btn-git">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M13 6h3a2 2 0 0 1 2 2v7"></path><line x1="6" y1="9" x2="6" y2="21"></line></svg>
             Sincronizzazione Git & GitHub
@@ -594,6 +604,10 @@
             <div class="shortcut-item">
               <span class="sc-desc">Toggle barra laterale file</span>
               <span class="sc-keys"><kbd>Ctrl</kbd> + <kbd>\</kbd></span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-desc">Libreria snippet LaTeX</span>
+              <span class="sc-keys"><kbd>F2</kbd> o <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>S</kbd></span>
             </div>
             <div class="shortcut-item">
               <span class="sc-desc">Mostra questa finestra scorciatoie</span>
@@ -815,6 +829,64 @@
 
         <div class="history-timeline-list" id="history-timeline-list">
           <div style="color:var(--text-muted);font-size:13px;padding:12px 0;">Caricamento cronologia in corso...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LaTeX Snippets Library Modal Dialog -->
+  <div class="modal-overlay hidden" id="snippets-modal">
+    <div class="modal-card modal-xl snippets-modal-card">
+      <div class="modal-header snippets-modal-header">
+        <div class="snippets-header-title">
+          <div class="snippets-icon-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <h3>Libreria Snippet LaTeX</h3>
+              <span class="snippets-badge-count" id="snippets-badge-count">0 snippet</span>
+            </div>
+            <p class="snippets-header-desc">Catalogo completo di frammenti di codice LaTeX: cerca, visualizza l'anteprima, inserisci o copia con un clic</p>
+          </div>
+        </div>
+        <button class="close-modal-btn" id="btn-close-snippets" title="Chiudi libreria (Esc)">✕</button>
+      </div>
+
+      <div class="modal-body snippets-modal-body">
+        <!-- Search & Info Bar -->
+        <div class="snippets-search-bar">
+          <div class="snippets-search-box">
+            <svg class="snippets-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="snippets-search-input" placeholder="Cerca snippet per nome, comando (es. cases, matrix, figure), descrizione o pacchetto..." autocomplete="off">
+            <button class="snippets-search-clear hidden" id="snippets-search-clear" title="Pulisci ricerca">✕</button>
+          </div>
+          <div class="snippets-results-counter" id="snippets-results-counter">Mostrati 0 snippet</div>
+        </div>
+
+        <!-- Categories Bar -->
+        <div class="snippets-categories-wrap">
+          <div class="snippets-categories-list" id="snippets-categories-list">
+            <!-- Populated dynamically with pills -->
+          </div>
+        </div>
+
+        <!-- Cards List Container -->
+        <div class="snippets-content-stage">
+          <div class="snippets-cards-grid" id="snippets-cards-grid">
+            <!-- Populated dynamically with snippet cards -->
+          </div>
+          <div class="snippets-empty-state hidden" id="snippets-empty-state">
+            <div class="snippets-empty-icon">🔍</div>
+            <h4>Nessuno snippet trovato</h4>
+            <p>Nessun frammento corrisponde ai criteri di ricerca. Prova a selezionare un'altra categoria o una diversa parola chiave.</p>
+          </div>
         </div>
       </div>
     </div>

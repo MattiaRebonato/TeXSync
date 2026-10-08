@@ -5,6 +5,15 @@ import * as awarenessProtocol from 'https://esm.sh/y-protocols@1.0.5/awareness';
 import * as encoding from 'https://esm.sh/lib0@0.2.102/encoding';
 import * as decoding from 'https://esm.sh/lib0@0.2.102/decoding';
 import DiffMatchPatch from 'https://esm.sh/diff-match-patch@1.0.5';
+import {
+  LATEX_SNIPPETS_CATALOG,
+  SNIPPET_CATEGORIES,
+  cleanSnippetText,
+  formatSnippetPreviewHtml,
+  isSnippetFavorite,
+  toggleFavoriteSnippetId,
+  getFavoriteSnippetIds
+} from './snippets.js';
 
 const dmp = new DiffMatchPatch();
 
@@ -732,6 +741,14 @@ function initMonaco() {
       executeFormatDocument();
     });
 
+    // 19. F2 & Ctrl+Alt+S: Apri Libreria Snippet LaTeX
+    state.editor.addCommand(window.monaco.KeyCode.F2, () => {
+      openSnippetsModal();
+    });
+    state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyMod.Alt | window.monaco.KeyCode.KeyS, () => {
+      openSnippetsModal();
+    });
+
     // Monaco Document Formatting Providers
     window.monaco.languages.registerDocumentFormattingEditProvider('latex', {
       provideDocumentFormattingEdits: (model) => {
@@ -842,474 +859,14 @@ function registerLatexSnippets() {
       const S = monaco.languages.CompletionItemKind.Snippet;
       const R = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
 
-      const rawSnippets = [
-        // --- Condizioni & Branche (Richiesta esplicita: cases) ---
-        {
-          label: 'cases',
-          filterText: 'cases \\cases \\begin{cases} case',
-          insertText: '\\begin{cases}\n  ${1:x}, & \\text{se } ${2:x > 0} \\\\\n  ${3:0}, & \\text{altrimenti}\n\\end{cases}$0',
-          documentation: 'Ambiente cases per funzioni definite a tratti o condizioni multiple'
-        },
-        {
-          label: '\\begin{cases}',
-          filterText: '\\begin{cases} cases',
-          insertText: '\\begin{cases}\n  ${1:espressione_1}, & \\text{se } ${2:condizione_1} \\\\\n  ${3:espressione_2}, & \\text{se } ${4:condizione_2} \\\\\n  ${5:espressione_default}, & \\text{altrimenti}\n\\end{cases}$0',
-          documentation: 'Funzione definita a tratti (amsmath)'
-        },
-
-        // --- Matrici e Vettori ---
-        {
-          label: 'pmatrix',
-          filterText: 'pmatrix \\pmatrix \\begin{pmatrix} matrice parentesi tonde',
-          insertText: '\\begin{pmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{pmatrix}$0',
-          documentation: 'Matrice con parentesi tonde (pmatrix)'
-        },
-        {
-          label: 'bmatrix',
-          filterText: 'bmatrix \\bmatrix \\begin{bmatrix} matrice parentesi quadre',
-          insertText: '\\begin{bmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{bmatrix}$0',
-          documentation: 'Matrice con parentesi quadre (bmatrix)'
-        },
-        {
-          label: 'vmatrix',
-          filterText: 'vmatrix \\vmatrix \\begin{vmatrix} determinante matrice barre',
-          insertText: '\\begin{vmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{vmatrix}$0',
-          documentation: 'Determinante o matrice con barre verticali (vmatrix)'
-        },
-        {
-          label: 'Vmatrix',
-          filterText: 'Vmatrix \\Vmatrix \\begin{Vmatrix} norma matrice doppie barre',
-          insertText: '\\begin{Vmatrix}\n  ${1:a_{11}} & ${2:a_{12}} \\\\\n  ${3:a_{21}} & ${4:a_{22}}\n\\end{Vmatrix}$0',
-          documentation: 'Matrice con doppie barre verticali (norma)'
-        },
-        {
-          label: 'matrix',
-          filterText: 'matrix \\matrix \\begin{matrix}',
-          insertText: '\\begin{matrix}\n  ${1:a} & ${2:b} \\\\\n  ${3:c} & ${4:d}\n\\end{matrix}$0',
-          documentation: 'Matrice senza delimitatori'
-        },
-
-        // --- Equazioni e Allineamenti Matematici ---
-        {
-          label: 'align',
-          filterText: 'align \\align \\begin{align} allinea equazioni',
-          insertText: '\\begin{align}\n  ${1:f(x)} &= ${2:ax + b} \\label{eq:${3:label}} \\\\\n  ${4:g(x)} &= ${5:cx + d}\n\\end{align}$0',
-          documentation: 'Sistema di equazioni allineate e numerate (align)'
-        },
-        {
-          label: 'align*',
-          filterText: 'align* \\align* \\begin{align*}',
-          insertText: '\\begin{align*}\n  ${1:f(x)} &= ${2:ax + b} \\\\\n  ${3:g(x)} &= ${4:cx + d}\n\\end{align*}$0',
-          documentation: 'Equazioni allineate non numerate (align*)'
-        },
-        {
-          label: 'equation',
-          filterText: 'equation \\equation \\begin{equation} eq',
-          insertText: '\\begin{equation}\n  ${1:E = mc^2}\n  \\label{eq:${2:label}}\n\\end{equation}\n$0',
-          documentation: 'Equazione matematica centrata e numerata'
-        },
-        {
-          label: 'equation*',
-          filterText: 'equation* \\equation* \\begin{equation*}',
-          insertText: '\\begin{equation*}\n  ${1:E = mc^2}\n\\end{equation*}\n$0',
-          documentation: 'Equazione matematica centrata non numerata'
-        },
-        {
-          label: 'gather',
-          filterText: 'gather \\gather \\begin{gather}',
-          insertText: '\\begin{gather}\n  ${1:a + b = c} \\\\\n  ${2:d + e = f}\n\\end{gather}$0',
-          documentation: 'Gruppo di equazioni centrate numerate'
-        },
-        {
-          label: 'split',
-          filterText: 'split \\split \\begin{split}',
-          insertText: '\\begin{split}\n  ${1:f(x)} &= ${2:a + b + c} \\\\\n            &= ${3:d + e}\n\\end{split}$0',
-          documentation: 'Suddivisione di una singola equazione su più righe allineate'
-        },
-        {
-          label: 'multline',
-          filterText: 'multline \\multline \\begin{multline}',
-          insertText: '\\begin{multline}\n  ${1:lunga formula parte 1} \\\\\n  ${2:parte centrale} \\\\\n  ${3:fine della formula}\n\\end{multline}$0',
-          documentation: 'Formula lunga spezzata su più righe'
-        },
-        {
-          label: '\\[',
-          filterText: '\\[ displaymath display math formula riga',
-          insertText: '\\[\n  ${1:formula}\n\\]$0',
-          documentation: 'Formula su riga separata \\[ ... \\]'
-        },
-
-        // --- Operatori, Integrali, Somme e Simboli ---
-        {
-          label: '\\frac',
-          filterText: '\\frac frac frazione fr',
-          insertText: '\\frac{${1:numeratore}}{${2:denominatore}}$0',
-          documentation: 'Frazione matematica: \\frac{a}{b}'
-        },
-        {
-          label: '\\sqrt',
-          filterText: '\\sqrt sqrt radice rad',
-          insertText: '\\sqrt[${1:n}]{${2:x}}$0',
-          documentation: 'Radice quadrata o n-esima: \\sqrt[n]{x}'
-        },
-        {
-          label: '\\int',
-          filterText: '\\int int integrale definito',
-          insertText: '\\int_{${1:a}}^{${2:b}} ${3:f(x)} \\, d${4:x}$0',
-          documentation: 'Integrale definito: \\int_{a}^{b} f(x) dx'
-        },
-        {
-          label: '\\iint',
-          filterText: '\\iint iint integrale doppio',
-          insertText: '\\iint_{${1:D}} ${2:f(x, y)} \\, dx \\, dy$0',
-          documentation: 'Integrale doppio'
-        },
-        {
-          label: '\\oint',
-          filterText: '\\oint oint integrale linea chiuso',
-          insertText: '\\oint_{${1:\\Gamma}} ${2:\\vec{F}} \\cdot d\\vec{r}$0',
-          documentation: 'Integrale di linea chiuso'
-        },
-        {
-          label: '\\sum',
-          filterText: '\\sum sum sommatoria',
-          insertText: '\\sum_{${1:i=1}}^{${2:n}} ${3:a_i}$0',
-          documentation: 'Sommatoria: \\sum_{i=1}^{n} a_i'
-        },
-        {
-          label: '\\prod',
-          filterText: '\\prod prod produttoria',
-          insertText: '\\prod_{${1:i=1}}^{${2:n}} ${3:x_i}$0',
-          documentation: 'Produttoria: \\prod_{i=1}^{n} x_i'
-        },
-        {
-          label: '\\lim',
-          filterText: '\\lim lim limite',
-          insertText: '\\lim_{${1:x} \\to ${2:\\infty}} ${3:f(x)}$0',
-          documentation: 'Limite: \\lim_{x \\to \\infty} f(x)'
-        },
-        {
-          label: '\\partial',
-          filterText: '\\partial partial derivata parziale diff',
-          insertText: '\\frac{\\partial ${1:f}}{\\partial ${2:x}}$0',
-          documentation: 'Derivata parziale'
-        },
-        {
-          label: '\\binom',
-          filterText: '\\binom binom coefficiente binomiale combinazioni',
-          insertText: '\\binom{${1:n}}{${2:k}}$0',
-          documentation: 'Coefficiente binomiale (n su k)'
-        },
-        {
-          label: '\\left\\right',
-          filterText: '\\left\\right left right parentesi grandi',
-          insertText: '\\left( ${1:espressione} \\right)$0',
-          documentation: 'Parentesi adattive in base all\'altezza del contenuto'
-        },
-        {
-          label: '\\mathbb',
-          filterText: '\\mathbb mathbb insiemi numerici R N Z C',
-          insertText: '\\mathbb{${1:R}}$0',
-          documentation: 'Font blackboard bold (es. insiemi numerici R, N, Z, Q, C)'
-        },
-        {
-          label: '\\mathcal',
-          filterText: '\\mathcal mathcal calligrafico',
-          insertText: '\\mathcal{${1:L}}$0',
-          documentation: 'Font matematico calligrafico'
-        },
-        {
-          label: '\\mathbf',
-          filterText: '\\mathbf mathbf grassetto math vettore',
-          insertText: '\\mathbf{${1:x}}$0',
-          documentation: 'Font matematico in grassetto'
-        },
-        {
-          label: '\\text',
-          filterText: '\\text text testo formula',
-          insertText: '\\text{${1:testo}}$0',
-          documentation: 'Inserisci testo regolare all\'interno di una formula matematica'
-        },
-
-        // --- Teoremi, Dimostrazioni & Ambienti Scientifici ---
-        {
-          label: 'theorem',
-          filterText: 'theorem \\theorem \\begin{theorem} teorema',
-          insertText: '\\begin{theorem}[${1:Nome Teorema}]\n  \\label{thm:${2:label}}\n  ${3:Enunciato del teorema.}\n\\end{theorem}\n$0',
-          documentation: 'Ambiente Teorema (amsthm)'
-        },
-        {
-          label: 'lemma',
-          filterText: 'lemma \\lemma \\begin{lemma}',
-          insertText: '\\begin{lemma}\n  \\label{lem:${1:label}}\n  ${2:Enunciato del lemma.}\n\\end{lemma}\n$0',
-          documentation: 'Ambiente Lemma'
-        },
-        {
-          label: 'proposition',
-          filterText: 'proposition \\proposition \\begin{proposition} proposizione',
-          insertText: '\\begin{proposition}\n  \\label{prop:${1:label}}\n  ${2:Enunciato della proposizione.}\n\\end{proposition}\n$0',
-          documentation: 'Ambiente Proposizione'
-        },
-        {
-          label: 'corollary',
-          filterText: 'corollary \\corollary \\begin{corollary} corollario',
-          insertText: '\\begin{corollary}\n  \\label{cor:${1:label}}\n  ${2:Enunciato del corollario.}\n\\end{corollary}\n$0',
-          documentation: 'Ambiente Corollario'
-        },
-        {
-          label: 'definition',
-          filterText: 'definition \\definition \\begin{definition} definizione def',
-          insertText: '\\begin{definition}[${1:Termine}]\n  \\label{def:${2:label}}\n  ${3:Definizione del termine.}\n\\end{definition}\n$0',
-          documentation: 'Ambiente Definizione'
-        },
-        {
-          label: 'proof',
-          filterText: 'proof \\proof \\begin{proof} dimostrazione',
-          insertText: '\\begin{proof}\n  ${1:Dimostrazione.}\n\\end{proof}\n$0',
-          documentation: 'Ambiente Dimostrazione con quadratino QED finale'
-        },
-        {
-          label: 'example',
-          filterText: 'example \\example \\begin{example} esempio',
-          insertText: '\\begin{example}\n  ${1:Esempio illustrativo.}\n\\end{example}\n$0',
-          documentation: 'Ambiente Esempio'
-        },
-        {
-          label: 'remark',
-          filterText: 'remark \\remark \\begin{remark} osservazione nota',
-          insertText: '\\begin{remark}\n  ${1:Osservazione o nota esplicativa.}\n\\end{remark}\n$0',
-          documentation: 'Ambiente Osservazione / Remark'
-        },
-
-        // --- Tabelle ---
-        {
-          label: 'table',
-          filterText: 'table \\table \\begin{table} tabella float booktabs',
-          insertText: '\\begin{table}[htbp]\n  \\centering\n  \\caption{${1:Didascalia tabella}}\n  \\label{tab:${2:label}}\n  \\begin{tabular}{${3:llr}}\n    \\toprule\n    \\textbf{${4:Colonna 1}} & \\textbf{${5:Colonna 2}} & \\textbf{${6:Colonna 3}} \\\\\n    \\midrule\n    ${7:Dato 1} & ${8:Dato 2} & ${9:Dato 3} \\\\\n    ${10:Dato 4} & ${11:Dato 5} & ${12:Dato 6} \\\\\n    \\bottomrule\n  \\end{tabular}\n\\end{table}\n$0',
-          documentation: 'Tabella professionale fluttuante con booktabs (toprule, midrule, bottomrule)'
-        },
-        {
-          label: 'tabular',
-          filterText: 'tabular \\tabular \\begin{tabular}',
-          insertText: '\\begin{tabular}{${1:|c|c|}}\n  \\hline\n  ${2:Intestazione 1} & ${3:Intestazione 2} \\\\\n  \\hline\n  ${4:Dato 1} & ${5:Dato 2} \\\\\n  \\hline\n\\end{tabular}\n$0',
-          documentation: 'Griglia tabellare base'
-        },
-
-        // --- Figure & Grafica ---
-        {
-          label: 'figure',
-          filterText: 'figure \\figure \\begin{figure} immagine fig',
-          insertText: '\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=${1:0.8}\\textwidth]{${2:figures/diagram.png}}\n  \\caption{${3:Didascalia figura}}\n  \\label{fig:${4:label}}\n\\end{figure}\n$0',
-          documentation: 'Figura fluttuante con didascalia ed etichetta'
-        },
-        {
-          label: 'subfigure',
-          filterText: 'subfigure \\subfigure figure affiancate subcaption',
-          insertText: '\\begin{figure}[htbp]\n  \\centering\n  \\begin{subfigure}[b]{0.48\\textwidth}\n    \\centering\n    \\includegraphics[width=\\textwidth]{${1:figures/fig1.png}}\n    \\caption{${2:Prima figura}}\n    \\label{fig:${3:sub1}}\n  \\end{subfigure}\n  \\hfill\n  \\begin{subfigure}[b]{0.48\\textwidth}\n    \\centering\n    \\includegraphics[width=\\textwidth]{${4:figures/fig2.png}}\n    \\caption{${5:Seconda figura}}\n    \\label{fig:${6:sub2}}\n  \\end{subfigure}\n  \\caption{${7:Didascalia globale}}\n  \\label{fig:${8:main}}\n\\end{figure}\n$0',
-          documentation: 'Due sottofigure affiancate con didascalie individuali'
-        },
-        {
-          label: 'tikzpicture',
-          filterText: 'tikzpicture \\tikzpicture \\begin{tikzpicture} tikz disegno grafico',
-          insertText: '\\begin{tikzpicture}\n  \\draw[thick, ->] (0,0) -- (3,0) node[anchor=north west] {${1:x}};\n  \\draw[thick, ->] (0,0) -- (0,3) node[anchor=south east] {${2:y}};\n  ${3:\\draw[blue, thick] (0,0) -- (2,2);}\n\\end{tikzpicture}\n$0',
-          documentation: 'Disegno o diagramma vettoriale TikZ'
-        },
-
-        // --- Algoritmi & Sorgenti di Codice ---
-        {
-          label: 'algorithm',
-          filterText: 'algorithm \\algorithm \\begin{algorithm} algo pseudocodice algorithmic',
-          insertText: '\\begin{algorithm}[H]\n  \\caption{${1:Nome Algoritmo}}\n  \\label{alg:${2:label}}\n  \\begin{algorithmic}[1]\n    \\Require ${3:Input}\n    \\Ensure ${4:Output}\n    \\State ${5:Inizializzazione}\n    \\While{${6:condizione}}\n      \\State ${7:istruzione}\n    \\EndWhile\n    \\State \\textbf{return} ${8:risultato}\n  \\end{algorithmic}\n\\end{algorithm}\n$0',
-          documentation: 'Pseudocodice strutturato con algorithmicx'
-        },
-        {
-          label: 'lstlisting',
-          filterText: 'lstlisting \\lstlisting \\begin{lstlisting} codice code sorgente listings',
-          insertText: '\\begin{lstlisting}[language=${1:Python}, caption={${2:Titolo sorgente}}, label=lst:${3:label}]\n${4:# Inserisci codice qui}\n\\end{lstlisting}\n$0',
-          documentation: 'Blocco sorgente con evidenziazione sintassi (listings)'
-        },
-        {
-          label: 'minted',
-          filterText: 'minted \\minted \\begin{minted} codice evidenziato pygments',
-          insertText: '\\begin{minted}[linenos, frame=lines]{${1:python}}\n${2:# Inserisci codice qui}\n\\end{minted}\n$0',
-          documentation: 'Blocco sorgente evidenziato con minted/pygments'
-        },
-
-        // --- Elenchi & Liste ---
-        {
-          label: 'itemize',
-          filterText: 'itemize \\itemize \\begin{itemize} elenco puntato lista',
-          insertText: '\\begin{itemize}\n  \\item ${1:Primo elemento}\n  \\item ${2:Secondo elemento}\n\\end{itemize}\n$0',
-          documentation: 'Elenco puntato (itemize)'
-        },
-        {
-          label: 'enumerate',
-          filterText: 'enumerate \\enumerate \\begin{enumerate} elenco numerato',
-          insertText: '\\begin{enumerate}\n  \\item ${1:Primo elemento}\n  \\item ${2:Secondo elemento}\n\\end{enumerate}\n$0',
-          documentation: 'Elenco numerato (enumerate)'
-        },
-        {
-          label: 'description',
-          filterText: 'description \\description \\begin{description} glossario definizioni',
-          insertText: '\\begin{description}\n  \\item[${1:Termine 1}] ${2:Descrizione 1}\n  \\item[${3:Termine 2}] ${4:Descrizione 2}\n\\end{description}\n$0',
-          documentation: 'Elenco descrittivo a termini'
-        },
-
-        // --- Sezioni & Struttura del Documento ---
-        {
-          label: '\\chapter',
-          filterText: '\\chapter chapter capitolo',
-          insertText: '\\chapter{${1:Titolo Capitolo}}\n\\label{chap:${2:label}}\n$0',
-          documentation: 'Nuovo capitolo (book / report)'
-        },
-        {
-          label: '\\section',
-          filterText: '\\section section sezione',
-          insertText: '\\section{${1:Titolo Sezione}}\n\\label{sec:${2:label}}\n$0',
-          documentation: 'Nuova sezione'
-        },
-        {
-          label: '\\subsection',
-          filterText: '\\subsection subsection sottosezione',
-          insertText: '\\subsection{${1:Titolo Sottosezione}}\n\\label{subsec:${2:label}}\n$0',
-          documentation: 'Nuova sottosezione'
-        },
-        {
-          label: '\\subsubsection',
-          filterText: '\\subsubsection subsubsection',
-          insertText: '\\subsubsection{${1:Titolo Sotto-sottosezione}}\n$0',
-          documentation: 'Nuova sotto-sottosezione'
-        },
-        {
-          label: '\\paragraph',
-          filterText: '\\paragraph paragraph paragrafo',
-          insertText: '\\paragraph{${1:Titolo Paragrafo}} $0',
-          documentation: 'Nuovo paragrafo intitolato'
-        },
-        {
-          label: '\\appendix',
-          filterText: '\\appendix appendix appendice',
-          insertText: '\\appendix\n$0',
-          documentation: 'Inizio sezione appendici'
-        },
-
-        // --- Citazioni, Riferimenti & Bibliografia ---
-        {
-          label: '\\cite',
-          filterText: '\\cite cite citazione bibliografia',
-          insertText: '\\cite{${1:chiave}}$0',
-          documentation: 'Citazione bibliografica standard'
-        },
-        {
-          label: '\\citep',
-          filterText: '\\citep citep citazione parentesi natbib',
-          insertText: '\\citep{${1:chiave}}$0',
-          documentation: 'Citazione tra parentesi (natbib)'
-        },
-        {
-          label: '\\citet',
-          filterText: '\\citet citet citazione testuale natbib',
-          insertText: '\\citet{${1:chiave}}$0',
-          documentation: 'Citazione testuale autore-anno (natbib)'
-        },
-        {
-          label: '\\ref',
-          filterText: '\\ref ref riferimento incrociato',
-          insertText: '\\ref{${1:label}}$0',
-          documentation: 'Riferimento incrociato generico'
-        },
-        {
-          label: '\\eqref',
-          filterText: '\\eqref eqref equazione riferimento parentesi',
-          insertText: '\\eqref{eq:${1:label}}$0',
-          documentation: 'Riferimento ad equazione con parentesi tonde automatiche (amsmath)'
-        },
-        {
-          label: '\\pageref',
-          filterText: '\\pageref pageref pagina',
-          insertText: '\\pageref{${1:label}}$0',
-          documentation: 'Numero di pagina del riferimento'
-        },
-        {
-          label: '\\autoref',
-          filterText: '\\autoref autoref riferimento automatico hyperref',
-          insertText: '\\autoref{${1:label}}$0',
-          documentation: 'Riferimento con nome prefisso automatico (Sezione, Figura, Tabella) tramite hyperref'
-        },
-        {
-          label: '\\label',
-          filterText: '\\label label etichetta',
-          insertText: '\\label{${1:sec}:${2:nome}}$0',
-          documentation: 'Etichetta per riferimenti incrociati'
-        },
-        {
-          label: '\\footnote',
-          filterText: '\\footnote footnote nota pie pagina',
-          insertText: '\\footnote{${1:Testo della nota a piè di pagina}}$0',
-          documentation: 'Nota a piè di pagina'
-        },
-        {
-          label: '\\href',
-          filterText: '\\href href link url ipertestuale',
-          insertText: '\\href{${1:https://example.com}}{${2:Testo link}}$0',
-          documentation: 'Collegamento ipertestuale con testo personalizzato'
-        },
-        {
-          label: '\\url',
-          filterText: '\\url url link indirizzo web',
-          insertText: '\\url{${1:https://example.com}}$0',
-          documentation: 'URL visualizzato direttamente'
-        },
-
-        // --- Box, Minipage & Presentazioni Beamer ---
-        {
-          label: 'minipage',
-          filterText: 'minipage \\minipage \\begin{minipage}',
-          insertText: '\\begin{minipage}{${1:0.48}\\textwidth}\n  ${2:% Contenuto colonna}\n\\end{minipage}$0',
-          documentation: 'Blocco a larghezza fissa per impaginazione a colonne'
-        },
-        {
-          label: 'tcolorbox',
-          filterText: 'tcolorbox \\tcolorbox \\begin{tcolorbox} riquadro colorato',
-          insertText: '\\begin{tcolorbox}[title=${1:Titolo Box}, colback=blue!5!white, colframe=blue!75!black]\n  ${2:Contenuto del riquadro colorato}\n\\end{tcolorbox}$0',
-          documentation: 'Riquadro estetico avanzato con tcolorbox'
-        },
-        {
-          label: 'frame',
-          filterText: 'frame \\frame \\begin{frame} beamer slide presentazione',
-          insertText: '\\begin{frame}{${1:Titolo Slide}}\n  \\framesubtitle{${2:Sottotitolo}}\n  ${3:% Contenuto della slide}\n\\end{frame}\n$0',
-          documentation: 'Slide di presentazione (Beamer)'
-        },
-
-        // --- Template BibTeX ---
-        {
-          label: '@article',
-          filterText: '@article bibtex articolo rivista journal',
-          insertText: '@article{${1:chiave},\n  author  = {${2:Nome Cognome}},\n  title   = {${3:Titolo Articolo}},\n  journal = {${4:Nome Rivista}},\n  year    = {${5:2026}},\n  volume  = {${6:1}},\n  pages   = {${7:1--10}}\n}$0',
-          documentation: 'Voce bibliografica per articolo scientifico su rivista (BibTeX)'
-        },
-        {
-          label: '@book',
-          filterText: '@book bibtex libro monografia publisher',
-          insertText: '@book{${1:chiave},\n  author    = {${2:Nome Cognome}},\n  title     = {${3:Titolo Libro}},\n  publisher = {${4:Casa Editrice}},\n  year      = {${5:2026}}\n}$0',
-          documentation: 'Voce bibliografica per libro o manuale (BibTeX)'
-        },
-        {
-          label: '@inproceedings',
-          filterText: '@inproceedings bibtex conferenza atti paper proceedings',
-          insertText: '@inproceedings{${1:chiave},\n  author    = {${2:Nome Cognome}},\n  title     = {${3:Titolo Paper}},\n  booktitle = {${4:Atti della Conferenza}},\n  year      = {${5:2026}}\n}$0',
-          documentation: 'Voce bibliografica per articolo in conferenza / atti (BibTeX)'
-        }
-      ];
-
-      const suggestions = rawSnippets.map((s) => ({
+      const suggestions = LATEX_SNIPPETS_CATALOG.map((s) => ({
         label: s.label,
         filterText: s.filterText || s.label,
         kind: S,
         insertText: s.insertText,
         insertTextRules: R,
-        detail: 'LaTeX Snippet',
-        documentation: s.documentation,
+        detail: s.package ? `LaTeX Snippet [${s.package}]` : 'LaTeX Snippet',
+        documentation: s.description || s.documentation,
         range
       }));
 
@@ -4883,11 +4440,301 @@ if (btnCloseHistory) btnCloseHistory.addEventListener('click', () => closeHistor
 if (btnCreateSnap) btnCreateSnap.addEventListener('click', () => createManualSnapshot());
 if (btnRefreshHistory) btnRefreshHistory.addEventListener('click', () => loadSnapshotsList());
 
-// Window Global Shortcut: Ctrl+Shift+F & Esc
+// ================= LaTeX Snippet Library Controller =================
+const snippetLibraryState = {
+  activeCategory: 'all',
+  searchQuery: ''
+};
+
+const snippetsModal = document.getElementById('snippets-modal');
+const btnOpenSnippets = document.getElementById('btn-open-snippets');
+const drawerBtnSnippets = document.getElementById('drawer-btn-snippets');
+const btnCloseSnippets = document.getElementById('btn-close-snippets');
+const snippetsSearchInput = document.getElementById('snippets-search-input');
+const snippetsSearchClear = document.getElementById('snippets-search-clear');
+const snippetsCategoriesList = document.getElementById('snippets-categories-list');
+const snippetsCardsGrid = document.getElementById('snippets-cards-grid');
+const snippetsEmptyState = document.getElementById('snippets-empty-state');
+const snippetsBadgeCount = document.getElementById('snippets-badge-count');
+const snippetsResultsCounter = document.getElementById('snippets-results-counter');
+
+function openSnippetsModal(initialCategory = null) {
+  if (initialCategory) {
+    snippetLibraryState.activeCategory = initialCategory;
+  }
+  if (!snippetsModal) return;
+  snippetsModal.classList.remove('hidden');
+
+  if (snippetsBadgeCount) {
+    snippetsBadgeCount.textContent = `${LATEX_SNIPPETS_CATALOG.length} snippet`;
+  }
+
+  renderSnippetCategories();
+  renderSnippetCards();
+
+  setTimeout(() => {
+    if (snippetsSearchInput) {
+      snippetsSearchInput.focus();
+      snippetsSearchInput.select();
+    }
+  }, 60);
+}
+
+function closeSnippetsModal() {
+  if (!snippetsModal) return;
+  snippetsModal.classList.add('hidden');
+  if (state.editor) {
+    state.editor.focus();
+  }
+}
+
+function renderSnippetCategories() {
+  if (!snippetsCategoriesList) return;
+  const favCount = getFavoriteSnippetIds().length;
+
+  snippetsCategoriesList.innerHTML = SNIPPET_CATEGORIES.map((cat) => {
+    let count = 0;
+    if (cat.id === 'all') {
+      count = LATEX_SNIPPETS_CATALOG.length;
+    } else if (cat.id === 'favorites') {
+      count = favCount;
+    } else {
+      count = LATEX_SNIPPETS_CATALOG.filter(s => s.category === cat.id).length;
+    }
+
+    const isActive = snippetLibraryState.activeCategory === cat.id;
+    return `
+      <button class="snippet-cat-pill ${isActive ? 'active' : ''}" data-cat="${cat.id}">
+        <span>${cat.icon}</span>
+        <span>${cat.label}</span>
+        <span class="snippet-cat-count">${count}</span>
+      </button>
+    `;
+  }).join('');
+
+  snippetsCategoriesList.querySelectorAll('.snippet-cat-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      snippetLibraryState.activeCategory = btn.dataset.cat;
+      renderSnippetCategories();
+      renderSnippetCards();
+    });
+  });
+}
+
+function renderSnippetCards() {
+  if (!snippetsCardsGrid) return;
+  const favIds = new Set(getFavoriteSnippetIds());
+  const query = (snippetLibraryState.searchQuery || '').trim().toLowerCase();
+
+  const filtered = LATEX_SNIPPETS_CATALOG.filter((item) => {
+    // Category filter
+    if (snippetLibraryState.activeCategory === 'favorites') {
+      if (!favIds.has(item.id)) return false;
+    } else if (snippetLibraryState.activeCategory !== 'all') {
+      if (item.category !== snippetLibraryState.activeCategory) return false;
+    }
+
+    // Search filter
+    if (query) {
+      const targetStr = `${item.label} ${item.description} ${item.filterText || ''} ${item.package || ''} ${item.insertText}`.toLowerCase();
+      if (!targetStr.includes(query)) return false;
+    }
+
+    return true;
+  });
+
+  if (snippetsResultsCounter) {
+    snippetsResultsCounter.textContent = `Mostrati ${filtered.length} di ${LATEX_SNIPPETS_CATALOG.length} snippet`;
+  }
+
+  if (filtered.length === 0) {
+    snippetsCardsGrid.innerHTML = '';
+    if (snippetsEmptyState) snippetsEmptyState.classList.remove('hidden');
+    return;
+  }
+
+  if (snippetsEmptyState) snippetsEmptyState.classList.add('hidden');
+
+  snippetsCardsGrid.innerHTML = filtered.map((item) => {
+    const isFav = favIds.has(item.id);
+    const previewHtml = formatSnippetPreviewHtml(item.insertText);
+
+    return `
+      <div class="snippet-card" data-snippet-id="${item.id}">
+        <div class="snippet-card-top">
+          <div class="snippet-card-header-left">
+            <span class="snippet-card-title">${escapeHtml(item.label)}</span>
+            <span class="snippet-cat-badge" data-cat="${item.category}">${escapeHtml(item.categoryLabel || item.category)}</span>
+            ${item.package ? `<span class="snippet-pkg-tag" title="Pacchetto LaTeX richiesto: \\usepackage{${escapeHtml(item.package)}}">\\usepackage{${escapeHtml(item.package)}}</span>` : ''}
+          </div>
+          <button class="snippet-fav-btn ${isFav ? 'is-favorite' : ''}" data-id="${item.id}" title="${isFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}">
+            ${isFav ? '★' : '☆'}
+          </button>
+        </div>
+        <div class="snippet-desc">${escapeHtml(item.description)}</div>
+        <pre class="snippet-code-box"><code>${previewHtml}</code></pre>
+        <div class="snippet-card-actions">
+          <button class="btn-snippet-copy" data-id="${item.id}" title="Copia codice snippet negli appunti">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            <span>Copia</span>
+          </button>
+          <button class="btn-snippet-insert" data-id="${item.id}" title="Inserisci direttamente nel file aperto nell'editor">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <span>Inserisci nell'Editor</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Attach event handlers to card action buttons
+  snippetsCardsGrid.querySelectorAll('.btn-snippet-insert').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const snip = LATEX_SNIPPETS_CATALOG.find(s => s.id === btn.dataset.id);
+      if (snip) insertSnippetIntoMonaco(snip);
+    });
+  });
+
+  snippetsCardsGrid.querySelectorAll('.btn-snippet-copy').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const snip = LATEX_SNIPPETS_CATALOG.find(s => s.id === btn.dataset.id);
+      if (snip) copySnippetToClipboard(snip, btn);
+    });
+  });
+
+  snippetsCardsGrid.querySelectorAll('.snippet-fav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const isNowFav = toggleFavoriteSnippetId(id);
+      btn.classList.toggle('is-favorite', isNowFav);
+      btn.textContent = isNowFav ? '★' : '☆';
+      btn.title = isNowFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+      renderSnippetCategories();
+      if (snippetLibraryState.activeCategory === 'favorites' && !isNowFav) {
+        renderSnippetCards();
+      }
+    });
+  });
+}
+
+function insertSnippetIntoMonaco(snippet) {
+  if (!state.editor) {
+    showToast('Nessun file aperto nell\'editor', 'warning');
+    return;
+  }
+
+  state.editor.focus();
+
+  try {
+    const contrib = state.editor.getContribution('snippetController2');
+    if (contrib && typeof contrib.insert === 'function') {
+      contrib.insert(snippet.insertText);
+    } else {
+      const cleaned = cleanSnippetText(snippet.insertText);
+      const selection = state.editor.getSelection();
+      state.editor.executeEdits('snippet-insert', [{
+        range: selection,
+        text: cleaned,
+        forceMoveMarkers: true
+      }]);
+    }
+  } catch (err) {
+    console.warn('Fallback snippet insert:', err);
+    const cleaned = cleanSnippetText(snippet.insertText);
+    const selection = state.editor.getSelection();
+    state.editor.executeEdits('snippet-insert', [{
+      range: selection,
+      text: cleaned,
+      forceMoveMarkers: true
+    }]);
+  }
+
+  closeSnippetsModal();
+  showToast(`Snippet "${snippet.label}" inserito nell'editor!`);
+}
+
+function copySnippetToClipboard(snippet, btnElement) {
+  const cleaned = cleanSnippetText(snippet.insertText);
+  navigator.clipboard.writeText(cleaned).then(() => {
+    if (btnElement) {
+      const span = btnElement.querySelector('span');
+      if (span) span.textContent = 'Copiato! ✓';
+      btnElement.classList.add('copied');
+      setTimeout(() => {
+        if (span) span.textContent = 'Copia';
+        btnElement.classList.remove('copied');
+      }, 1600);
+    }
+    showToast(`Snippet "${snippet.label}" copiato negli appunti!`);
+  }).catch((err) => {
+    console.error('Clipboard error:', err);
+    showToast('Impossibile copiare negli appunti', 'error');
+  });
+}
+
+// Snippets Event Wiring
+if (btnOpenSnippets) {
+  btnOpenSnippets.addEventListener('click', () => openSnippetsModal());
+}
+
+if (drawerBtnSnippets) {
+  drawerBtnSnippets.addEventListener('click', () => {
+    closeDrawer();
+    openSnippetsModal();
+  });
+}
+
+if (btnCloseSnippets) {
+  btnCloseSnippets.addEventListener('click', () => closeSnippetsModal());
+}
+
+if (snippetsModal) {
+  snippetsModal.addEventListener('click', (e) => {
+    if (e.target === snippetsModal) {
+      closeSnippetsModal();
+    }
+  });
+}
+
+if (snippetsSearchInput) {
+  snippetsSearchInput.addEventListener('input', (e) => {
+    snippetLibraryState.searchQuery = e.target.value;
+    if (snippetsSearchClear) {
+      snippetsSearchClear.classList.toggle('hidden', !e.target.value);
+    }
+    renderSnippetCards();
+  });
+  snippetsSearchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeSnippetsModal();
+    }
+  });
+}
+
+if (snippetsSearchClear) {
+  snippetsSearchClear.addEventListener('click', () => {
+    if (snippetsSearchInput) {
+      snippetsSearchInput.value = '';
+      snippetLibraryState.searchQuery = '';
+      snippetsSearchClear.classList.add('hidden');
+      snippetsSearchInput.focus();
+      renderSnippetCards();
+    }
+  });
+}
+
+// Window Global Shortcut: Ctrl+Shift+F, F2, Ctrl+Alt+S & Esc
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
     e.preventDefault();
     openGlobalSearchModal();
+  } else if (e.key === 'F2' || ((e.ctrlKey || e.metaKey) && e.altKey && (e.key === 's' || e.key === 'S'))) {
+    e.preventDefault();
+    if (snippetsModal && !snippetsModal.classList.contains('hidden')) {
+      closeSnippetsModal();
+    } else {
+      openSnippetsModal();
+    }
   } else if (e.key === 'Escape') {
     const searchModal = document.getElementById('global-search-modal');
     if (searchModal && !searchModal.classList.contains('hidden')) {
@@ -4896,6 +4743,10 @@ window.addEventListener('keydown', (e) => {
     const histModal = document.getElementById('history-modal');
     if (histModal && !histModal.classList.contains('hidden')) {
       closeHistoryModal();
+    }
+    const snipModal = document.getElementById('snippets-modal');
+    if (snipModal && !snipModal.classList.contains('hidden')) {
+      closeSnippetsModal();
     }
   }
 });
