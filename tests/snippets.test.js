@@ -1,12 +1,26 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   LATEX_SNIPPETS_CATALOG,
   SNIPPET_CATEGORIES,
   cleanSnippetText,
-  formatSnippetPreviewHtml
+  formatSnippetPreviewHtml,
+  isSnippetFavorite,
+  toggleFavoriteSnippetId,
+  getFavoriteSnippetIds
 } from '../public/snippets.js';
 
 describe('LaTeX Snippet Library Catalog & Utilities', () => {
+  beforeEach(() => {
+    // Mock localStorage for node test environment
+    const storage = new Map();
+    globalThis.localStorage = {
+      getItem: (key) => storage.get(key) || null,
+      setItem: (key, val) => storage.set(key, String(val)),
+      removeItem: (key) => storage.delete(key),
+      clear: () => storage.clear()
+    };
+  });
+
   it('1. Catalog integrity: has a rich set of snippets with unique IDs and required fields', () => {
     expect(LATEX_SNIPPETS_CATALOG.length).toBeGreaterThan(40);
 
@@ -54,5 +68,44 @@ describe('LaTeX Snippet Library Catalog & Utilities', () => {
     expect(html).toContain('&lt;numeratore&gt;');
     expect(html).toContain('&lt;denominatore&gt;');
     expect(html).toContain('snippet-token-cursor');
+  });
+
+  it('5. Search filtering: locates snippets by name, command, description or package', () => {
+    const searchFilter = (query) => {
+      const q = query.toLowerCase();
+      return LATEX_SNIPPETS_CATALOG.filter(s => {
+        const full = `${s.label} ${s.description} ${s.filterText || ''} ${s.package || ''} ${s.insertText}`.toLowerCase();
+        return full.includes(q);
+      });
+    };
+
+    // Search by command
+    const casesResults = searchFilter('cases');
+    expect(casesResults.length).toBeGreaterThanOrEqual(1);
+    expect(casesResults.some(s => s.label.includes('cases'))).toBe(true);
+
+    // Search by package
+    const booktabsResults = searchFilter('booktabs');
+    expect(booktabsResults.length).toBeGreaterThanOrEqual(1);
+    expect(booktabsResults.some(s => s.package.includes('booktabs'))).toBe(true);
+
+    // Search by Italian description keyword
+    const integralResults = searchFilter('integrale');
+    expect(integralResults.length).toBeGreaterThanOrEqual(3); // int, iint, iiint, oint
+  });
+
+  it('6. Favorites management: toggles favorite status and persists across calls', () => {
+    expect(getFavoriteSnippetIds()).toEqual([]);
+    expect(isSnippetFavorite('math-cases')).toBe(false);
+
+    const isFavNow = toggleFavoriteSnippetId('math-cases');
+    expect(isFavNow).toBe(true);
+    expect(isSnippetFavorite('math-cases')).toBe(true);
+    expect(getFavoriteSnippetIds()).toContain('math-cases');
+
+    const isUnfav = toggleFavoriteSnippetId('math-cases');
+    expect(isUnfav).toBe(false);
+    expect(isSnippetFavorite('math-cases')).toBe(false);
+    expect(getFavoriteSnippetIds()).not.toContain('math-cases');
   });
 });
