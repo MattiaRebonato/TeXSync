@@ -416,13 +416,23 @@ body {
 }
 
 .btn-share {
-  background: var(--bg-dark-2);
-  color: var(--text-main);
-  border: 1px solid var(--border-strong);
+  background: rgba(59, 130, 246, 0.12);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: all 0.15s ease;
 }
 
 .btn-share:hover {
-  background: var(--bg-hover);
+  background: rgba(59, 130, 246, 0.22);
+  border-color: #3b82f6;
+  color: #93c5fd;
+  transform: translateY(-1px);
+}
+
+.btn-share:active {
+  transform: translateY(0);
 }
 
 .btn-primary {
@@ -1567,25 +1577,43 @@ body {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.65);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 1000;
+  padding: 16px;
 }
 
 .modal-overlay.hidden {
-  display: none;
+  display: none !important;
 }
 
 .modal-card {
   background: var(--bg-dark-1);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  width: 520px;
-  max-width: 90vw;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+  border-radius: 12px;
+  width: 540px;
+  max-width: 95vw;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  animation: modalPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.share-modal-card {
+  width: 580px;
 }
 
 .modal-header {
@@ -1599,6 +1627,45 @@ body {
 .modal-header h3 {
   font-size: 15px;
   font-weight: 600;
+  color: var(--text-main);
+}
+
+.share-header-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.share-icon-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #60a5fa;
+  flex-shrink: 0;
+}
+
+.share-room-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: var(--overleaf-green);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.share-header-desc {
+  margin: 4px 0 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
 }
 
 .close-modal-btn {
@@ -1606,10 +1673,18 @@ body {
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 16px;
+  font-size: 18px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
 }
 
 .close-modal-btn:hover {
+  background: var(--bg-hover);
   color: var(--text-main);
 }
 
@@ -1621,12 +1696,66 @@ body {
   font-size: 13px;
 }
 
-.share-field label {
-  display: block;
+.share-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.share-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.share-field-header label {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
-  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.share-status-tag {
+  font-size: 10.5px;
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.share-status-tag.tag-ready {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.share-status-tag.tag-lan {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.share-status-tag.tag-active {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.share-status-tag.tag-inactive {
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+.share-field-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.4;
 }
 
 .input-copy-group {
@@ -1641,27 +1770,79 @@ body {
   border-radius: 6px;
   color: var(--text-main);
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-family: var(--font-mono);
   outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.input-copy-group input:focus {
+  border-color: var(--overleaf-green);
+}
+
+.input-copy-group input[disabled],
+.input-copy-group input.is-disabled {
+  color: var(--text-muted);
+  background: rgba(0, 0, 0, 0.25);
+  border-color: var(--border-subtle);
+  cursor: not-allowed;
+}
+
+.input-copy-group button {
+  min-width: 72px;
+  justify-content: center;
 }
 
 .share-tip {
   background: var(--bg-dark-2);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  padding: 12px;
+  border-radius: 8px;
+  padding: 12px 14px;
   font-size: 12px;
   color: var(--text-secondary);
   line-height: 1.5;
 }
 
+.share-tip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.share-tip-top strong {
+  color: var(--text-main);
+}
+
+.btn-copy-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: var(--overleaf-green);
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-copy-cmd:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: var(--overleaf-green);
+}
+
 .share-tip pre {
-  margin-top: 6px;
+  margin-top: 8px;
   background: var(--bg-dark-0);
-  padding: 6px 10px;
-  border-radius: 4px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
+  font-size: 11.5px;
   color: var(--overleaf-green);
   overflow-x: auto;
 }

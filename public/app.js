@@ -133,6 +133,7 @@ const drawerBtnZip = document.getElementById('drawer-btn-zip');
 const drawerBtnClean = document.getElementById('drawer-btn-clean');
 const drawerBtnShortcuts = document.getElementById('drawer-btn-shortcuts');
 const drawerBtnGit = document.getElementById('drawer-btn-git');
+const drawerBtnShare = document.getElementById('drawer-btn-share');
 const drawerBtnShutdown = document.getElementById('drawer-btn-shutdown');
 
 // Mobile Navigation Elements
@@ -2694,62 +2695,209 @@ btnDownloadZip.addEventListener('click', async () => {
   a.click();
 });
 
-// Share Modal
-btnShare.addEventListener('click', async () => {
+// Universal Clipboard Copy with legacy execCommand fallback (works in insecure HTTP LAN contexts)
+async function copyTextToClipboard(text, btnElement, label = 'Link') {
+  if (!text) return;
+  let copied = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {}
+  }
+
+  if (!copied) {
+    try {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-999999px';
+      textArea.style.top = '-999999px';
+      textArea.setAttribute('readonly', '');
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      copied = document.execCommand('copy');
+      textArea.remove();
+    } catch (err) {
+      console.warn('Fallback copy failed:', err);
+    }
+  }
+
+  if (copied) {
+    if (btnElement) {
+      const span = btnElement.querySelector('span');
+      const orig = span ? span.textContent : btnElement.textContent;
+      if (span) {
+        span.textContent = 'Copiato! ✓';
+      } else {
+        btnElement.textContent = 'Copiato! ✓';
+      }
+      setTimeout(() => {
+        if (span) {
+          span.textContent = orig;
+        } else {
+          btnElement.textContent = orig;
+        }
+      }, 1500);
+    }
+    showToast(`${label} copiato negli appunti! 📋`);
+  } else {
+    showToast('Impossibile copiare negli appunti automaticamente. Seleziona il testo.', true);
+  }
+}
+
+// Share Modal Controller
+async function openShareModal() {
+  if (!shareModal) return;
   shareModal.classList.remove('hidden');
+
+  const roomBadge = document.getElementById('share-room-badge');
+  if (roomBadge) {
+    roomBadge.textContent = `stanza: ${state.roomName}`;
+  }
+
+  const directInput = document.getElementById('share-direct-link');
+  const tailscaleInput = document.getElementById('share-tailscale-link');
+  const lanInput = document.getElementById('share-lan-link');
+  const cliCmd = document.getElementById('share-cli-cmd');
+  const tailscaleStatus = document.getElementById('share-tailscale-status');
+  const tailscaleHint = document.getElementById('share-tailscale-hint');
+  const lanStatus = document.getElementById('share-lan-status');
+  const btnCopyTailscale = document.getElementById('btn-copy-tailscale');
+
+  const currentRoom = encodeURIComponent(state.roomName);
+  const directUrl = `${window.location.origin}${window.location.pathname}?room=${currentRoom}`;
+  if (directInput) directInput.value = directUrl;
+
   try {
     const res = await fetch('/api/network-info');
     const net = await res.json();
-    const currentRoom = encodeURIComponent(state.roomName);
-
-    const tailscaleInput = document.getElementById('share-tailscale-link');
-    const lanInput = document.getElementById('share-lan-link');
-    const cliCmd = document.getElementById('share-cli-cmd');
 
     if (net.tailscaleUrl) {
-      tailscaleInput.value = `${net.tailscaleUrl}/?room=${currentRoom}`;
-      cliCmd.textContent = `texsync-daemon --server ws://${net.tailscaleIp}:${net.port} --room "${state.roomName}"`;
+      if (tailscaleInput) {
+        tailscaleInput.value = `${net.tailscaleUrl}/?room=${currentRoom}`;
+        tailscaleInput.disabled = false;
+        tailscaleInput.classList.remove('is-disabled');
+      }
+      if (tailscaleStatus) {
+        tailscaleStatus.textContent = 'Attivo';
+        tailscaleStatus.className = 'share-status-tag tag-active';
+      }
+      if (tailscaleHint) {
+        tailscaleHint.textContent = `Tailscale IP: ${net.tailscaleIp} — Accessibile da ovunque via Tailscale.`;
+      }
+      if (btnCopyTailscale) {
+        btnCopyTailscale.disabled = false;
+        btnCopyTailscale.title = 'Copia link Tailscale';
+      }
+      if (cliCmd) {
+        cliCmd.textContent = `texsync-daemon --server ws://${net.tailscaleIp}:${net.port} --room "${state.roomName}"`;
+      }
     } else {
-      tailscaleInput.value = 'Tailscale non attivo su questa macchina';
+      if (tailscaleInput) {
+        tailscaleInput.value = 'Tailscale non attivo su questa macchina host';
+        tailscaleInput.disabled = true;
+        tailscaleInput.classList.add('is-disabled');
+      }
+      if (tailscaleStatus) {
+        tailscaleStatus.textContent = 'Non attivo';
+        tailscaleStatus.className = 'share-status-tag tag-inactive';
+      }
+      if (tailscaleHint) {
+        tailscaleHint.textContent = 'Avvia Tailscale se desideri condividere fuori dalla LAN locale senza configurare il router.';
+      }
+      if (btnCopyTailscale) {
+        btnCopyTailscale.disabled = true;
+        btnCopyTailscale.title = 'Tailscale non attivo';
+      }
     }
 
     if (net.lanUrl) {
-      lanInput.value = `${net.lanUrl}/?room=${currentRoom}`;
-      if (!net.tailscaleUrl) {
+      if (lanInput) lanInput.value = `${net.lanUrl}/?room=${currentRoom}`;
+      if (lanStatus) {
+        lanStatus.textContent = net.lanIp ? `IP: ${net.lanIp}` : 'LAN';
+        lanStatus.className = 'share-status-tag tag-lan';
+      }
+      if (!net.tailscaleUrl && cliCmd) {
         cliCmd.textContent = `texsync-daemon --server ws://${net.lanIp}:${net.port} --room "${state.roomName}"`;
       }
     } else {
-      lanInput.value = `http://localhost:${net.port}/?room=${currentRoom}`;
+      const fallbackLan = `http://localhost:${net.port}/?room=${currentRoom}`;
+      if (lanInput) lanInput.value = fallbackLan;
+      if (!net.tailscaleUrl && cliCmd) {
+        cliCmd.textContent = `texsync-daemon --server ws://localhost:${net.port} --room "${state.roomName}"`;
+      }
     }
-  } catch {
-    // Keep defaults
+  } catch (err) {
+    if (lanInput) lanInput.value = directUrl;
+    if (tailscaleInput) {
+      tailscaleInput.value = 'Informazioni di rete non disponibili';
+      tailscaleInput.disabled = true;
+    }
+    if (cliCmd) {
+      cliCmd.textContent = `texsync-daemon --server ws://${window.location.host} --room "${state.roomName}"`;
+    }
   }
-});
+}
 
-btnCloseModal.addEventListener('click', () => shareModal.classList.add('hidden'));
-shareModal.addEventListener('click', (e) => {
-  if (e.target === shareModal) shareModal.classList.add('hidden');
-});
+function closeShareModal() {
+  if (shareModal) shareModal.classList.add('hidden');
+}
 
-document.getElementById('btn-copy-tailscale').addEventListener('click', () => {
-  const input = document.getElementById('share-tailscale-link');
-  input.select();
-  navigator.clipboard.writeText(input.value);
-  const btn = document.getElementById('btn-copy-tailscale');
-  btn.textContent = 'Copiato!';
-  setTimeout(() => (btn.textContent = 'Copia'), 1500);
-});
+if (btnShare) {
+  btnShare.addEventListener('click', () => openShareModal());
+}
+
+if (drawerBtnShare) {
+  drawerBtnShare.addEventListener('click', () => {
+    closeDrawer();
+    openShareModal();
+  });
+}
+
+if (btnCloseModal) {
+  btnCloseModal.addEventListener('click', () => closeShareModal());
+}
+
+if (shareModal) {
+  shareModal.addEventListener('click', (e) => {
+    if (e.target === shareModal) closeShareModal();
+  });
+}
+
+// Copy Action Buttons
+const btnCopyDirect = document.getElementById('btn-copy-direct');
+if (btnCopyDirect) {
+  btnCopyDirect.addEventListener('click', (e) => {
+    const input = document.getElementById('share-direct-link');
+    copyTextToClipboard(input?.value, e.currentTarget, 'Link Diretto');
+  });
+}
 
 const btnCopyLan = document.getElementById('btn-copy-lan');
 if (btnCopyLan) {
-  btnCopyLan.addEventListener('click', () => {
+  btnCopyLan.addEventListener('click', (e) => {
     const input = document.getElementById('share-lan-link');
-    if (input) {
-      input.select();
-      navigator.clipboard.writeText(input.value);
+    copyTextToClipboard(input?.value, e.currentTarget, 'Link Wi-Fi LAN');
+  });
+}
+
+const btnCopyTailscale = document.getElementById('btn-copy-tailscale');
+if (btnCopyTailscale) {
+  btnCopyTailscale.addEventListener('click', (e) => {
+    const input = document.getElementById('share-tailscale-link');
+    if (input && !input.disabled) {
+      copyTextToClipboard(input.value, e.currentTarget, 'Link Tailscale VPN');
     }
-    btnCopyLan.textContent = 'Copiato!';
-    setTimeout(() => (btnCopyLan.textContent = 'Copia'), 1500);
+  });
+}
+
+const btnCopyCli = document.getElementById('btn-copy-cli');
+if (btnCopyCli) {
+  btnCopyCli.addEventListener('click', (e) => {
+    const cmd = document.getElementById('share-cli-cmd');
+    copyTextToClipboard(cmd?.textContent, e.currentTarget, 'Comando Daemon CLI');
   });
 }
 
@@ -4747,6 +4895,10 @@ window.addEventListener('keydown', (e) => {
     const snipModal = document.getElementById('snippets-modal');
     if (snipModal && !snipModal.classList.contains('hidden')) {
       closeSnippetsModal();
+    }
+    const shModal = document.getElementById('share-modal');
+    if (shModal && !shModal.classList.contains('hidden')) {
+      closeShareModal();
     }
   }
 });
