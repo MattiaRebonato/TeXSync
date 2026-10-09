@@ -2456,6 +2456,8 @@ async function renderPdfPages(pdfDoc, zoomScale = 1.0) {
     const pageWrapper = document.createElement('div');
     pageWrapper.className = 'pdf-page-wrapper';
     pageWrapper.dataset.pageNumber = pageNum;
+    pageWrapper.dataset.baseWidth = baseViewport.width;
+    pageWrapper.dataset.baseHeight = baseViewport.height;
     pageWrapper.style.width = `${Math.floor(viewport.width)}px`;
     pageWrapper.style.height = `${Math.floor(viewport.height)}px`;
 
@@ -2469,11 +2471,12 @@ async function renderPdfPages(pdfDoc, zoomScale = 1.0) {
     const ctx = canvas.getContext('2d');
     ctx.scale(dpr, dpr);
 
+    // SyncTeX click overlay for regular canvas text
     const clickOverlay = document.createElement('div');
     clickOverlay.className = 'pdf-page-overlay';
-    clickOverlay.title = 'Fai doppio click per andare alla riga esatta nel sorgente LaTeX';
+    clickOverlay.title = 'Fai doppio click (o Ctrl+Click) per andare alla riga esatta nel sorgente LaTeX';
 
-    clickOverlay.addEventListener('dblclick', (e) => {
+    const triggerSyncTeXFromEvent = (e) => {
       const rect = clickOverlay.getBoundingClientRect();
       const clickX = e.clientX - rect.left;
       const clickY = e.clientY - rect.top;
@@ -2483,13 +2486,241 @@ async function renderPdfPages(pdfDoc, zoomScale = 1.0) {
       const ptY = (clickY / rect.height) * baseViewport.height;
 
       handlePdfSyncTeX(pageNum, ptX, ptY, e.clientX, e.clientY);
+    };
+
+    clickOverlay.addEventListener('dblclick', (e) => {
+      triggerSyncTeXFromEvent(e);
     });
+
+    clickOverlay.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        triggerSyncTeXFromEvent(e);
+      }
+    });
+
+    // Dedicated layer for hyperlinks (ToC, \ref, \cite, URLs)
+    const annotLayer = document.createElement('div');
+    annotLayer.className = 'pdf-annotation-layer';
 
     pageWrapper.appendChild(canvas);
     pageWrapper.appendChild(clickOverlay);
+    pageWrapper.appendChild(annotLayer);
     container.appendChild(pageWrapper);
 
     await page.render({ canvasContext: ctx, viewport }).promise;
+
+    // Render interactive link annotations
+    await renderPageAnnotations(page, pdfDoc, viewport, annotLayer);
+  }
+}
+
+// ================= PDF Hyperlinks Support (Links Take Priority Over SyncTeX) =================
+
+// Resolves a destination (named string or explicit array) to { pageNumber, top }
+async function resolvePdfDestination(pdfDoc, rawDest) {
+  if (!rawDest) return null;
+
+  let destArray = null;
+  if (typeof rawDest === 'string') {
+    try {
+      destArray = await pdfDoc.getDestination(rawDest);
+    } catch (e) {
+      console.warn('[PDF] Failed getDestination for', rawDest, e);
+    }
+
+    // Fallback: destination named like "page.2" or integer
+    if (!destArray && rawDest.startsWith('page.')) {
+      const pNum = parseInt(rawDest.replace('page.', ''), 10);
+      if (!isNaN(pNum) && pNum >= 1 && pNum <= pdfDoc.numPages) {
+        return { pageNumber: pNum, top: null };
+      }
+    }
+  } else if (Array.isArray(rawDest)) {
+    destArray = rawDest;
+  }
+
+  if (!destArray || !Array.isArray(destArray) || destArray.length === 0) {
+    return null;
+  }
+
+  const pageRef = destArray[0];
+  let pageNumber = null;
+
+  if (typeof pageRef === 'number') {
+    pageNumber = pageRef + 1; // 0-based page index
+  } else if (pageRef && typeof pageRef === 'object') {
+    try {
+      const pageIndex = await pdfDoc.getPageIndex(pageRef);
+      if (typeof pageIndex === 'number' && pageIndex >= 0) {
+        pageNumber = pageIndex + 1;
+      }
+    } catch (e) {
+      console.warn('[PDF] Failed getPageIndex for pageRef', pageRef, e);
+    }
+  }
+
+  if (!pageNumber || pageNumber < 1 || pageNumber > pdfDoc.numPages) {
+    return null;
+  }
+
+  // Extract explicit vertical coordinate (top) in PDF user units
+  // [pageRef, { name: 'XYZ' }, left, top, zoom] -> top is index 3
+  // [pageRef, { name: 'FitH' }, top] -> top is index 2
+  // [pageRef, { name: 'FitR' }, left, bottom, right, top] -> top is index 5
+  let top = null;
+  const destTypeObj = destArray[1];
+  const destTypeName = (destTypeObj && typeof destTypeObj === 'object') ? destTypeObj.name : (typeof destTypeObj === 'string' ? destTypeObj : '');
+
+  if (destTypeName === 'XYZ') {
+    top = destArray[3] != null ? destArray[3] : null;
+  } else if (destTypeName === 'FitH' || destTypeName === 'FitBH') {
+    top = destArray[2] != null ? destArray[2] : null;
+  } else if (destTypeName === 'FitR') {
+    top = destArray[5] != null ? destArray[5] : null;
+  }
+
+  return { pageNumber, top };
+}
+
+// Navigates PDF viewer to specific page and vertical point inside the page
+function navigateToPdfDestination(container, target) {
+  if (!container || !target || !target.pageNumber) return;
+
+  const targetWrapper = container.querySelector(`.pdf-page-wrapper[data-page-number="${target.pageNumber}"]`);
+  if (!targetWrapper) return;
+
+  const baseHeight = parseFloat(targetWrapper.dataset.baseHeight) || 842;
+  const pageHeight = targetWrapper.offsetHeight || 842;
+
+  let yInsidePage = 0;
+  if (target.top != null && !isNaN(target.top)) {
+    // In PDF coordinates (0,0 is bottom-left), distance from top = baseHeight - target.top
+    const ptFromTop = Math.max(0, baseHeight - target.top);
+    const fractionFromTop = Math.min(1, Math.max(0, ptFromTop / baseHeight));
+    yInsidePage = fractionFromTop * pageHeight;
+  }
+
+  const containerRect = container.getBoundingClientRect();
+  const pageRect = targetWrapper.getBoundingClientRect();
+  const pageTopInScroll = (pageRect.top - containerRect.top) + container.scrollTop;
+  const targetScrollTop = Math.max(0, pageTopInScroll + yInsidePage - 30); // 30px offset for header clearance
+
+  container.scrollTo({
+    top: targetScrollTop,
+    behavior: 'smooth'
+  });
+
+  // Visual feedback: outline pulse and highlight line
+  targetWrapper.classList.remove('pdf-jump-target-active');
+  void targetWrapper.offsetWidth; // trigger reflow
+  targetWrapper.classList.add('pdf-jump-target-active');
+  setTimeout(() => targetWrapper.classList.remove('pdf-jump-target-active'), 1800);
+
+  if (yInsidePage > 0) {
+    targetWrapper.querySelectorAll('.pdf-jump-target-line').forEach(el => el.remove());
+    const line = document.createElement('div');
+    line.className = 'pdf-jump-target-line';
+    line.style.top = `${Math.round(yInsidePage)}px`;
+    targetWrapper.appendChild(line);
+    setTimeout(() => line.remove(), 2000);
+  }
+
+  state.lastPdfPosition = {
+    pageNumber: target.pageNumber,
+    pageOffsetRatio: pageHeight > 0 ? yInsidePage / pageHeight : 0
+  };
+
+  showToast(`🔗 Vai a: Pagina ${target.pageNumber}`);
+}
+
+// Handles user clicking on a PDF hyperlink
+async function handlePdfLinkClick(annot, pdfDoc) {
+  const container = document.getElementById('pdf-container');
+  if (!container) return;
+
+  // 1. External URL
+  const url = annot.url || annot.unsafeUrl;
+  if (url) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    showToast(`🌐 Link: ${url.length > 35 ? url.substring(0, 32) + '...' : url}`);
+    return;
+  }
+
+  // 2. Internal destination
+  let rawDest = annot.dest;
+  if (!rawDest && annot.action) {
+    rawDest = annot.action.dest || annot.action;
+  }
+
+  if (rawDest) {
+    const target = await resolvePdfDestination(pdfDoc, rawDest);
+    if (target) {
+      navigateToPdfDestination(container, target);
+      return;
+    }
+  }
+
+  showToast('Destinazione del link non trovata', true);
+}
+
+// Renders interactive link annotation elements for a page
+async function renderPageAnnotations(page, pdfDoc, viewport, layer) {
+  try {
+    const annotations = await page.getAnnotations({ intent: 'display' });
+    if (!annotations || annotations.length === 0) return;
+
+    for (const annot of annotations) {
+      const isLink = annot.subtype === 'Link' || annot.annotationType === 1;
+      if (!isLink || !annot.rect || annot.rect.length < 4) continue;
+
+      const rect = viewport.convertToViewportRectangle(annot.rect);
+      const left = Math.min(rect[0], rect[2]);
+      const top = Math.min(rect[1], rect[3]);
+      const width = Math.abs(rect[2] - rect[0]);
+      const height = Math.abs(rect[3] - rect[1]);
+
+      if (width <= 0 || height <= 0) continue;
+
+      const linkEl = document.createElement('a');
+      linkEl.className = 'pdf-link-annotation';
+      linkEl.style.left = `${Math.round(left)}px`;
+      linkEl.style.top = `${Math.round(top)}px`;
+      linkEl.style.width = `${Math.round(width)}px`;
+      linkEl.style.height = `${Math.round(height)}px`;
+
+      const url = annot.url || annot.unsafeUrl;
+      if (url) {
+        linkEl.href = url;
+        linkEl.target = '_blank';
+        linkEl.rel = 'noopener noreferrer';
+        linkEl.title = `Apri link esterno: ${url}`;
+      } else if (annot.dest) {
+        const destStr = typeof annot.dest === 'string' ? annot.dest : 'destinazione interna';
+        linkEl.title = `Vai a: ${destStr}`;
+      }
+
+      // PRIORITY RULE: Links first -> then SyncTeX (prima collegamenti --> poi sync)
+      // Stop event propagation on click, dblclick, and mousedown so SyncTeX is never executed on links!
+      linkEl.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        await handlePdfLinkClick(annot, pdfDoc);
+      });
+
+      linkEl.addEventListener('dblclick', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        await handlePdfLinkClick(annot, pdfDoc);
+      });
+
+      linkEl.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+      });
+
+      layer.appendChild(linkEl);
+    }
+  } catch (err) {
+    console.warn('[PDF Annotations] Errore nel caricamento annotazioni:', err);
   }
 }
 

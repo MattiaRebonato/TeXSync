@@ -3063,6 +3063,76 @@ kbd {
   background: transparent;
 }
 
+/* ================= PDF Hyperlinks & Annotation Layer ================= */
+.pdf-annotation-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.pdf-link-annotation {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+  background: rgba(14, 165, 233, 0.04);
+  transition: background 0.15s ease, outline 0.15s ease, box-shadow 0.15s ease;
+  z-index: 10;
+}
+
+.pdf-link-annotation:hover {
+  background: rgba(14, 165, 233, 0.18);
+  outline: 1.5px solid rgba(14, 165, 233, 0.6);
+  box-shadow: 0 0 8px rgba(14, 165, 233, 0.35);
+}
+
+.pdf-link-annotation:active {
+  background: rgba(14, 165, 233, 0.3);
+}
+
+/* Internal Jump Target Animation */
+.pdf-jump-target-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.95) 0%, rgba(14, 165, 233, 0.4) 60%, transparent 100%);
+  box-shadow: 0 0 12px rgba(14, 165, 233, 0.85);
+  pointer-events: none;
+  animation: jumpFadeLine 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 12;
+}
+
+.pdf-jump-target-active {
+  animation: pdfJumpPulse 1.8s ease-out forwards;
+}
+
+@keyframes jumpFadeLine {
+  0% {
+    opacity: 1;
+    transform: scaleX(0.96);
+  }
+  60% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes pdfJumpPulse {
+  0% {
+    box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.65), 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  100% {
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  }
+}
+
+
 .pdf-loading-spinner {
   display: flex;
   align-items: center;
