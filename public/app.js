@@ -72,6 +72,7 @@ const fileTree = document.getElementById('file-tree');
 const sidebar = document.getElementById('sidebar');
 const btnCollapseSidebar = document.getElementById('btn-collapse-sidebar');
 const btnExpandSidebar = document.getElementById('btn-expand-sidebar');
+const btnTabSoloPdf = document.getElementById('btn-tab-solo-pdf');
 const btnCollapseAllFolders = document.getElementById('btn-collapse-all-folders');
 const btnNewFile = document.getElementById('btn-new-file');
 const btnNewFolder = document.getElementById('btn-new-folder');
@@ -4232,11 +4233,15 @@ function toggleSidebar(forceState) {
       sb.classList.add('collapsed');
       if (sbResizer) sbResizer.style.display = 'none';
       if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
+      if (btnTabSoloPdf) btnTabSoloPdf.classList.remove('hidden');
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
     } else {
       sb.classList.remove('collapsed');
       if (sbResizer) sbResizer.style.display = 'block';
       if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
+      if (!document.querySelector('.workspace')?.classList.contains('workspace-pdf-only')) {
+        if (btnTabSoloPdf) btnTabSoloPdf.classList.add('hidden');
+      }
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
     }
   }
@@ -4275,7 +4280,6 @@ function togglePdfOnly(forceState) {
   const workspace = document.querySelector('.workspace');
   const pPanel = document.getElementById('preview-panel');
   const btnFullscreenPdf = document.getElementById('btn-fullscreen-pdf');
-  const btnExpandEditor = document.getElementById('btn-expand-editor');
   const btnEditorOnlyPdf = document.getElementById('btn-editor-only-pdf');
   if (!workspace) return;
 
@@ -4293,7 +4297,21 @@ function togglePdfOnly(forceState) {
     const sbRes = document.getElementById('sidebar-resizer');
     if (sbRes) sbRes.style.display = 'none';
     if (btnExpandPreview) btnExpandPreview.classList.add('hidden');
-    if (btnExpandEditor) btnExpandEditor.classList.remove('hidden');
+
+    // Both tabs visible on the left edge: File and Riapri Editor
+    if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
+    if (btnTabSoloPdf) {
+      btnTabSoloPdf.classList.remove('hidden');
+      btnTabSoloPdf.classList.add('active-mode');
+      btnTabSoloPdf.title = 'Riapri l\'Editor di codice (Esc / Ctrl+Alt+P)';
+      btnTabSoloPdf.innerHTML = `
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span>Riapri Editor</span>
+      `;
+    }
 
     if (btnFullscreenPdf) {
       btnFullscreenPdf.classList.add('active');
@@ -4313,12 +4331,13 @@ function togglePdfOnly(forceState) {
     showToast('Modalità Solo PDF attiva (Premi Esc per ripristinare)');
   } else {
     workspace.classList.remove('workspace-pdf-only');
-    if (btnExpandEditor) btnExpandEditor.classList.add('hidden');
     const res = document.getElementById('resizer');
     if (res) res.style.display = 'block';
     const sbRes = document.getElementById('sidebar-resizer');
     const sb = document.getElementById('sidebar');
-    if (sbRes && sb && !sb.classList.contains('collapsed')) {
+    const isSbCollapsed = sb && sb.classList.contains('collapsed');
+
+    if (sbRes && !isSbCollapsed) {
       sbRes.style.display = 'block';
     }
     if (pPanel) {
@@ -4327,6 +4346,25 @@ function togglePdfOnly(forceState) {
     if (editorSection) {
       editorSection.style.flex = '1';
       editorSection.style.width = '';
+    }
+
+    if (btnTabSoloPdf) {
+      btnTabSoloPdf.classList.remove('active-mode');
+      btnTabSoloPdf.title = 'Chiudi anche l\'Editor e mostra solo il PDF (Ctrl+Alt+P)';
+      btnTabSoloPdf.innerHTML = `
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+        </svg>
+        <span>Solo PDF</span>
+      `;
+      if (!isSbCollapsed) {
+        btnTabSoloPdf.classList.add('hidden');
+      }
+    }
+
+    if (!isSbCollapsed && btnExpandSidebar) {
+      btnExpandSidebar.classList.add('hidden');
     }
 
     if (btnFullscreenPdf) {
@@ -4417,10 +4455,10 @@ if (btnEditorOnlyPdf) {
   });
 }
 
-const btnExpandEditor = document.getElementById('btn-expand-editor');
-if (btnExpandEditor) {
-  btnExpandEditor.addEventListener('click', () => {
-    togglePdfOnly(false);
+if (btnTabSoloPdf) {
+  btnTabSoloPdf.addEventListener('click', (e) => {
+    e.stopPropagation();
+    togglePdfOnly();
   });
 }
 

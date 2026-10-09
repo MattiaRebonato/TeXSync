@@ -103,6 +103,12 @@
         <span>File</span>
       </button>
 
+      <!-- Floating Solo PDF Tab (Visible when sidebar is collapsed, allows closing the editor too) -->
+      <button class="expand-solo-pdf-tab hidden" id="btn-tab-solo-pdf" title="Chiudi anche l'Editor e mostra solo il PDF (Ctrl+Alt+P)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+        <span>Solo PDF</span>
+      </button>
+
       <!-- Left Sidebar: File Tree -->
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
@@ -262,12 +268,6 @@
       <button class="expand-preview-tab hidden" id="btn-expand-preview" title="Riapri pannello destro (PDF / Log)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
         <span>PDF</span>
-      </button>
-
-      <!-- Floating Editor Re-open Tab (Visible when in PDF-only mode) -->
-      <button class="expand-editor-tab hidden" id="btn-expand-editor" title="Riapri Editor e File (Esc / Ctrl+Alt+P)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
-        <span>Editor</span>
       </button>
 
       <!-- Right Panel: Live PDF Viewer & Compiler Logs -->
@@ -999,6 +999,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
   <!-- Application Core -->
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>
