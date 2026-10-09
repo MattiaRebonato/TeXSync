@@ -44,7 +44,11 @@ const state = {
   mathPreviewEnabled: true,
   vimEnabled: localStorage.getItem('texsync_vim_mode') === 'true',
   vimMode: null,
-  mobileView: 'editor'
+  mobileView: 'editor',
+  lastErrors: [],
+  lastWarnings: [],
+  activeLogFilter: 'all',
+  rawLogsCollapsed: false
 };
 
 function getRandomColor() {
@@ -1642,6 +1646,7 @@ function selectFile(filePath) {
     loadFileIntoEditor(filePath);
     setTimeout(() => {
       state.editor?.layout();
+      updateMonacoErrorMarkers();
     }, 40);
   }
 
@@ -1691,10 +1696,12 @@ async function triggerCompile(showSuccessTab = true) {
   document.getElementById('recompile-label').textContent = 'Compilazione...';
 
   const termStatus = document.getElementById('terminal-status-badge');
+  const termDot = document.getElementById('terminal-dot');
   if (termStatus) {
     termStatus.className = 'terminal-status-tag compiling';
     termStatus.textContent = 'Compilazione in corso...';
   }
+  if (termDot) termDot.className = 'terminal-dot yellow';
 
   const targetMain = state.mainFile || 'main.tex';
   const targetEngine = state.compilerEngine || 'latexmk';
@@ -1715,7 +1722,11 @@ async function triggerCompile(showSuccessTab = true) {
     document.getElementById('recompile-label').textContent = 'Ricompila';
     state.isCompiling = false;
 
+    state.lastErrors = data.errors || [];
+    state.lastWarnings = data.warnings || [];
+
     rawLogContent.textContent = data.logs || 'Nessun log disponibile.';
+    updateRawLogsCount();
 
     if (data.success && data.pdfUrl) {
       emptyPdfState.style.display = 'none';
@@ -1726,17 +1737,32 @@ async function triggerCompile(showSuccessTab = true) {
         pdfDestPath.textContent = data.pdfLocation;
       }
 
-      compileErrorBadge.className = 'error-badge success';
-      compileErrorBadge.textContent = '0';
-      logsBadge.className = 'tab-badge';
-      logsBadge.textContent = '0';
-
-      if (termStatus) {
-        termStatus.className = 'terminal-status-tag';
-        termStatus.textContent = 'Compilato con successo';
+      const warningCount = state.lastWarnings.length;
+      if (warningCount > 0) {
+        compileErrorBadge.className = 'error-badge warning';
+        compileErrorBadge.textContent = `${warningCount} warn`;
+        logsBadge.className = 'tab-badge warning';
+        logsBadge.textContent = `${warningCount}`;
+        if (termStatus) {
+          termStatus.className = 'terminal-status-tag compiling';
+          termStatus.textContent = `Compilato (${warningCount} avvisi)`;
+        }
+        if (termDot) termDot.className = 'terminal-dot yellow';
+      } else {
+        compileErrorBadge.className = 'error-badge success';
+        compileErrorBadge.textContent = '0';
+        logsBadge.className = 'tab-badge';
+        logsBadge.textContent = '0';
+        if (termStatus) {
+          termStatus.className = 'terminal-status-tag';
+          termStatus.textContent = 'Compilato con successo';
+        }
+        if (termDot) termDot.className = 'terminal-dot green';
       }
 
       clearMonacoErrors();
+      renderDiagnosticSummary(true, warningCount);
+      renderErrorCards();
 
       const durStr = data.durationMs ? ` in ${(data.durationMs / 1000).toFixed(1)}s` : '';
       showToast(`✅ PDF creato nella cartella del file${durStr}!`);
@@ -1749,7 +1775,7 @@ async function triggerCompile(showSuccessTab = true) {
         if (mobilePdfDot) mobilePdfDot.classList.remove('hidden');
       }
     } else {
-      const errCount = data.errors?.length || 1;
+      const errCount = state.lastErrors.length || 1;
       compileErrorBadge.className = 'error-badge has-errors';
       compileErrorBadge.textContent = `${errCount} err`;
       logsBadge.className = 'tab-badge error';
@@ -1757,11 +1783,13 @@ async function triggerCompile(showSuccessTab = true) {
 
       if (termStatus) {
         termStatus.className = 'terminal-status-tag error';
-        termStatus.textContent = `${errCount} errore/i`;
+        termStatus.textContent = `${errCount} errore/i bloccanti`;
       }
+      if (termDot) termDot.className = 'terminal-dot red';
 
-      renderErrorCards(data.errors || []);
-      setMonacoErrors(data.errors || []);
+      renderDiagnosticSummary(false, state.lastWarnings.length, errCount);
+      renderErrorCards();
+      updateMonacoErrorMarkers();
 
       showToast(`❌ Compilazione fallita: ${errCount} errori rilevati`, true);
       switchPreviewTab('logs-view');
@@ -1774,6 +1802,7 @@ async function triggerCompile(showSuccessTab = true) {
       termStatus.className = 'terminal-status-tag error';
       termStatus.textContent = 'Errore di rete';
     }
+    if (termDot) termDot.className = 'terminal-dot red';
     showToast('Errore di comunicazione: ' + err.message, true);
   }
 }
@@ -1782,12 +1811,12 @@ async function triggerCompile(showSuccessTab = true) {
 function diagnoseLatexError(err) {
   const msg = (err.message || '').toLowerCase();
   const rawMsg = err.message || '';
-  const snippet = err.errorSnippet || '';
-  const line = err.line || 1;
+  const snippet = (err.errorSnippet || '').toLowerCase();
+  const line = err.line;
 
   // 1. Undefined control sequence
   if (msg.includes('undefined control sequence') || snippet.includes('undefined control sequence')) {
-    let commandMatch = snippet.match(/\\([a-zA-Z]+)/) || rawMsg.match(/\\([a-zA-Z]+)/);
+    let commandMatch = (err.errorSnippet || '').match(/\\([a-zA-Z]+)/) || rawMsg.match(/\\([a-zA-Z]+)/);
     let cmd = commandMatch ? commandMatch[1] : '';
 
     const packageMap = {
@@ -1821,7 +1850,13 @@ function diagnoseLatexError(err) {
       'blindtext': 'blindtext',
       'lipsum': 'lipsum',
       'subcaption': 'subcaption',
-      'captionof': 'caption'
+      'captionof': 'caption',
+      'tikz': 'tikz',
+      'tikzpicture': 'tikz',
+      'draw': 'tikz',
+      'node': 'tikz',
+      'setstretch': 'setspace',
+      'algorithm': 'algorithm2e'
     };
 
     const suggestedPackage = cmd ? packageMap[cmd] : null;
@@ -1830,7 +1865,7 @@ function diagnoseLatexError(err) {
       return {
         title: `Comando non riconosciuto: \\${cmd}`,
         explanation: `Il comando <code>\\${cmd}</code> richiede il pacchetto LaTeX <code>${suggestedPackage}</code>.`,
-        cause: `Nel preambolo manca l'istruzione <code>\\usepackage{${suggestedPackage}}</code>.`,
+        cause: `Nel preambolo manca l'inclusione <code>\\usepackage{${suggestedPackage}}</code>.`,
         suggestion: `Aggiungi <code>\\usepackage{${suggestedPackage}}</code> prima di <code>\\begin{document}</code>.`,
         fix: {
           label: `Aggiungi \\usepackage{${suggestedPackage}}`,
@@ -1842,8 +1877,8 @@ function diagnoseLatexError(err) {
     return {
       title: 'Comando non definito (Undefined control sequence)',
       explanation: 'LaTeX ha trovato un comando non riconosciuto o un refuso di digitazione.',
-      cause: 'Il comando potrebbe essere scritto con lettere errate oppure richiede un pacchetto non ancora importato.',
-      suggestion: `Verifica la riga ${line} e correggi il nome del comando o importa il pacchetto necessario con <code>\\usepackage{...}</code>.`
+      cause: 'Il comando potrebbe essere scritto con lettere errate oppure richiede un pacchetto aggiuntivo non ancora importato.',
+      suggestion: line ? `Verifica la riga ${line} e correggi il nome del comando o importa il pacchetto con <code>\\usepackage{...}</code>.` : 'Verifica la digitazione del comando o importa il pacchetto necessario.'
     };
   }
 
@@ -1851,25 +1886,25 @@ function diagnoseLatexError(err) {
   if (msg.includes('missing $ inserted') || msg.includes('extra }, or forgotten $')) {
     return {
       title: 'Carattere speciale o formula non racchiusa in $...$',
-      explanation: 'I caratteri speciali come <code>_</code> (trattino basso) o i simboli matematici possono essere usati solo dentro la modalità matematica.',
-      cause: 'Probabilmente hai scritto un nome di file con trattino basso (es. <code>mio_file.png</code>) o un simbolo matematico senza il simbolo del dollaro.',
+      explanation: 'I caratteri speciali come <code>_</code> (trattino basso) o le formule possono essere usati solo dentro la modalità matematica.',
+      cause: 'Probabilmente hai inserito un nome file con trattino basso (es. <code>mio_file.png</code>) nel testo normale, o un simbolo matematico (es. <code>^</code>, <code>\\alpha</code>) senza <code>$...$</code>.',
       suggestion: 'Se è testo normale, usa <code>\\_</code> invece di <code>_</code>. Se è matematica, racchiudila tra <code>$...$</code>.',
-      fix: {
+      fix: line ? {
         label: 'Sostituisci _ con \\_ nella riga',
         apply: () => escapeUnderscoresOnLine(line)
-      }
+      } : null
     };
   }
 
   // 3. File not found
-  if (msg.includes('file') && msg.includes('not found')) {
-    const fileMatch = rawMsg.match(/File ['`"]?([^'`"]+)['`"]? not found/i);
+  if ((msg.includes('file') && msg.includes('not found')) || msg.includes("i can't find file")) {
+    const fileMatch = rawMsg.match(/File ['`"]?([^'`"]+)['`"]? not found/i) || rawMsg.match(/I can't find file ['`"]?([^'`"]+)['`"]?/i);
     const missingName = fileMatch ? fileMatch[1] : '';
     return {
       title: `File non trovato${missingName ? ': ' + missingName : ''}`,
       explanation: `LaTeX ha provato a caricare il file <code>${missingName || 'richiesto'}</code> ma non esiste nel percorso specificato.`,
-      cause: 'Il file immagine o pacchetto non è presente nella cartella del progetto o il percorso relativo non è corretto.',
-      suggestion: 'Assicurati che il file si trovi nell\'albero dei file (es. nella cartella <code>figures/</code>) e controlla maiuscole/minuscole.'
+      cause: 'Il file immagine, documento incluso o pacchetto non è presente nel progetto o il percorso è errato.',
+      suggestion: 'Verifica che il file esista nell\'albero dei file a sinistra e controlla la corretta digitazione di maiuscole e minuscole.'
     };
   }
 
@@ -1882,41 +1917,80 @@ function diagnoseLatexError(err) {
         title: `Ambiente non chiuso correttamente (${openEnv} ≠ ${closeEnv})`,
         explanation: `L'ambiente aperto con <code>\\begin{${openEnv}}</code> è stato chiuso con <code>\\end{${closeEnv}}</code>.`,
         cause: 'I nomi di apertura e chiusura dell\'ambiente non coincidono.',
-        suggestion: `Sostituisci <code>\\end{${closeEnv}}</code> con <code>\\end{${openEnv}}</code> alla riga ${line}.`,
-        fix: {
+        suggestion: line ? `Sostituisci <code>\\end{${closeEnv}}</code> con <code>\\end{${openEnv}}</code> alla riga ${line}.` : `Chiudi con \\end{${openEnv}}.`,
+        fix: line ? {
           label: `Correggi in \\end{${openEnv}}`,
           apply: () => replaceOnLine(line, `\\end{${closeEnv}}`, `\\end{${openEnv}}`)
-        }
+        } : null
       };
     }
   }
 
-  // 5. Paragraph ended before ... was complete
-  if (msg.includes('paragraph ended before') || msg.includes('runaway argument')) {
+  // 5. Environment undefined
+  if (msg.includes('environment') && msg.includes('undefined')) {
+    const envMatch = rawMsg.match(/environment\s+([a-zA-Z0-9*]+)\s+undefined/i);
+    const envName = envMatch ? envMatch[1] : '';
+    const envPkgMap = {
+      'align': 'amsmath',
+      'align*': 'amsmath',
+      'gather': 'amsmath',
+      'gather*': 'amsmath',
+      'multline': 'amsmath',
+      'equation*': 'amsmath',
+      'matrix': 'amsmath',
+      'cases': 'amsmath',
+      'algorithmic': 'algorithmicx',
+      'algorithm': 'algorithm2e'
+    };
+    const needed = envPkgMap[envName] || 'amsmath';
     return {
-      title: 'Riga vuota dentro un comando (Runaway Argument)',
-      explanation: 'È stata inserita una riga vuota all\'interno dell\'argomento di un comando che non supporta a capo (es. \\section, \\textbf, \\caption).',
-      cause: 'Manca la parentesi graffa di chiusura <code>}</code> prima dell\'a capo.',
-      suggestion: `Controlla la riga ${line} e verifica che le parentesi graffe siano chiuse prima di andare a capo.`
+      title: `Ambiente LaTeX non definito: {${envName || 'sconosciuto'}}`,
+      explanation: `L'ambiente <code>\\begin{${envName}}</code> richiede il pacchetto <code>${needed}</code>.`,
+      cause: `Manca <code>\\usepackage{${needed}}</code> nel preambolo del documento.`,
+      suggestion: `Aggiungi <code>\\usepackage{${needed}}</code> prima di <code>\\begin{document}</code>.`,
+      fix: {
+        label: `Aggiungi \\usepackage{${needed}}`,
+        apply: () => addPackageToPreamble(needed)
+      }
     };
   }
 
-  // 6. Lonely item
-  if (msg.includes('lonely \\item') || msg.includes('command \\item invalid in math mode') || msg.includes('item')) {
+  // 6. Paragraph ended before ... was complete (Runaway Argument)
+  if (msg.includes('paragraph ended before') || msg.includes('runaway argument')) {
     return {
-      title: 'Comando \\item fuori da un elenco',
+      title: 'Parentesi graffa non chiusa (Runaway Argument)',
+      explanation: 'È stata inserita una riga vuota all\'interno dell\'argomento di un comando che non supporta a capo (es. \\section, \\textbf, \\caption).',
+      cause: 'Manca la parentesi graffa di chiusura <code>}</code> prima dell\'a capo.',
+      suggestion: line ? `Controlla la riga ${line} e verifica che le parentesi graffe <code>{...}</code> siano tutte chiuse.` : 'Verifica che tutte le parentesi graffe siano bilanciate.'
+    };
+  }
+
+  // 7. Lonely item
+  if (msg.includes('lonely \\item') || msg.includes('command \\item invalid in math mode') || msg.includes('something\'s wrong--perhaps a missing \\item')) {
+    return {
+      title: 'Comando \\item fuori da una lista',
       explanation: 'Il comando <code>\\item</code> può essere utilizzato solo dentro un elenco puntato o numerato.',
       cause: 'Manca l\'ambiente contenitore <code>\\begin{itemize}</code> o <code>\\begin{enumerate}</code>.',
-      suggestion: 'Racchiudi gli elementi all\'interno di <code>\\begin{itemize} ... \\end{itemize}</code>.'
+      suggestion: 'Racchiudi gli elementi tra <code>\\begin{itemize} ... \\end{itemize}</code>.'
+    };
+  }
+
+  // 8. Missing \begin{document}
+  if (msg.includes('missing \\begin{document}')) {
+    return {
+      title: 'Manca \\begin{document}',
+      explanation: 'LaTeX richiede il comando \\begin{document} per delimitare la fine del preambolo e l\'inizio del testo.',
+      cause: 'Il testo inizia prima del comando \\begin{document} oppure il comando è assente.',
+      suggestion: 'Inserisci <code>\\begin{document}</code> dopo le dichiarazioni del preambolo.'
     };
   }
 
   // Default diagnosis
   return {
-    title: 'Errore di sintassi o compilazione LaTeX',
-    explanation: 'Il compilatore ha riscontrato un problema di formattazione o una direttiva non valida.',
-    cause: 'Sintassi LaTeX non corretta, pacchetti mancanti o delimitatori non bilanciati.',
-    suggestion: `Fai clic sulla card per posizionare il cursore direttamente alla riga ${line} nell'editor.`
+    title: 'Errore di compilazione LaTeX',
+    explanation: 'Il compilatore ha riscontrato un problema di sintassi o una direttiva non valida.',
+    cause: 'Sintassi non conforme, pacchetto mancante o delimitatori non bilanciati.',
+    suggestion: line ? `Fai clic su "Vai al codice" per posizionarti direttamente alla riga ${line}.` : 'Verifica il file o consulta l\'output dettagliato della console in basso.'
   };
 }
 
@@ -1950,7 +2024,7 @@ function addPackageToPreamble(packageName) {
 }
 
 function escapeUnderscoresOnLine(lineNumber) {
-  if (!state.editor) return;
+  if (!state.editor || !lineNumber) return;
   const model = state.editor.getModel();
   if (!model || lineNumber < 1 || lineNumber > model.getLineCount()) return;
 
@@ -1971,7 +2045,7 @@ function escapeUnderscoresOnLine(lineNumber) {
 }
 
 function replaceOnLine(lineNumber, targetStr, replacementStr) {
-  if (!state.editor) return;
+  if (!state.editor || !lineNumber) return;
   const model = state.editor.getModel();
   if (!model || lineNumber < 1 || lineNumber > model.getLineCount()) return;
 
@@ -1991,74 +2065,244 @@ function replaceOnLine(lineNumber, targetStr, replacementStr) {
   triggerCompile(true);
 }
 
-function renderErrorCards(errors) {
+// Navigation & Jumping to Error Line in Monaco Editor
+let errorPulseDecoration = [];
+function highlightErrorLineInEditor(line) {
+  if (!state.editor || !state.monaco || !line) return;
+  const model = state.editor.getModel();
+  if (!model || line > model.getLineCount()) return;
+
+  errorPulseDecoration = state.editor.deltaDecorations(errorPulseDecoration, [
+    {
+      range: new state.monaco.Range(line, 1, line, model.getLineMaxColumn(line)),
+      options: {
+        isWholeLine: true,
+        className: 'editor-error-pulse-line'
+      }
+    }
+  ]);
+
+  setTimeout(() => {
+    if (state.editor) {
+      errorPulseDecoration = state.editor.deltaDecorations(errorPulseDecoration, []);
+    }
+  }, 2200);
+}
+
+function jumpToErrorLine(item) {
+  if (!item) return;
+
+  // If the error occurred in a file different from currently open one, open it
+  if (item.file && item.file !== state.currentFile) {
+    if (state.filesMap && state.filesMap.has(item.file)) {
+      selectFile(item.file);
+    }
+  }
+
+  if (state.editor && typeof item.line === 'number' && item.line > 0) {
+    const model = state.editor.getModel();
+    if (model) {
+      const targetLine = Math.min(item.line, model.getLineCount());
+      state.editor.revealLineInCenter(targetLine);
+      state.editor.setPosition({ lineNumber: targetLine, column: 1 });
+      state.editor.focus();
+
+      highlightErrorLineInEditor(targetLine);
+
+      if (window.innerWidth <= 768) {
+        switchMobileView('editor');
+      }
+    }
+  }
+}
+
+// Diagnostic Summary Banner
+function renderDiagnosticSummary(isSuccess, warningCount = 0, errorCount = 0) {
+  const summaryBar = document.getElementById('errors-summary-bar');
+  if (!summaryBar) return;
+
+  if (isSuccess) {
+    if (warningCount > 0) {
+      summaryBar.className = 'errors-summary-bar warnings-only';
+      summaryBar.innerHTML = `
+        <div class="summary-left">
+          <span>⚠️ Compilazione completata con</span>
+          <span class="summary-badge-count warning">${warningCount} avvisi</span>
+          <span>— Il PDF è stato generato e aggiornato.</span>
+        </div>
+        <div class="summary-right-actions">
+          <button class="summary-action-btn" id="btn-summary-close-logs" title="Torna all'anteprima PDF (Esc)">✕ Torna al PDF</button>
+        </div>
+      `;
+    } else {
+      summaryBar.className = 'errors-summary-bar all-clear';
+      summaryBar.innerHTML = `
+        <div class="summary-left">
+          <span>✅ Compilazione riuscita senza errori né avvisi.</span>
+        </div>
+        <div class="summary-right-actions">
+          <button class="summary-action-btn" id="btn-summary-close-logs" title="Torna all'anteprima PDF (Esc)">✕ Torna al PDF</button>
+        </div>
+      `;
+    }
+  } else {
+    summaryBar.className = 'errors-summary-bar has-errors';
+    summaryBar.innerHTML = `
+      <div class="summary-left">
+        <span>❌ Trovati</span>
+        <span class="summary-badge-count error">${errorCount} errori bloccanti</span>
+        ${warningCount > 0 ? `<span class="summary-badge-count warning">${warningCount} avvisi</span>` : ''}
+        <span>— Clicca su un errore per posizionarti sul codice.</span>
+      </div>
+      <div class="summary-right-actions">
+        <button class="summary-action-btn" id="btn-summary-close-logs" title="Torna all'anteprima PDF (Esc)">✕ Torna al PDF</button>
+      </div>
+    `;
+  }
+
+  const btnClose = summaryBar.querySelector('#btn-summary-close-logs');
+  if (btnClose) {
+    btnClose.addEventListener('click', () => {
+      switchPreviewTab('pdf-view');
+    });
+  }
+}
+
+// Render Interactive Error & Warning Cards
+function renderErrorCards() {
+  if (!errorsList) return;
   errorsList.innerHTML = '';
-  if (errors.length === 0) {
-    errorsList.innerHTML = '<div style="color:var(--text-muted);font-size:13px;padding:8px 0;">Nessun errore rilevato.</div>';
+
+  const errors = state.lastErrors || [];
+  const warnings = state.lastWarnings || [];
+
+  // Update filter pill counts
+  const btnFilterAll = document.getElementById('btn-filter-all');
+  const btnFilterErrors = document.getElementById('btn-filter-errors');
+  const btnFilterWarnings = document.getElementById('btn-filter-warnings');
+
+  const totalCount = errors.length + warnings.length;
+  if (btnFilterAll) btnFilterAll.textContent = `Tutti (${totalCount})`;
+  if (btnFilterErrors) btnFilterErrors.textContent = `Errori (${errors.length})`;
+  if (btnFilterWarnings) btnFilterWarnings.textContent = `Avvisi (${warnings.length})`;
+
+  // Filter items based on activeLogFilter
+  let itemsToRender = [];
+  if (state.activeLogFilter === 'errors') {
+    itemsToRender = errors.map(e => ({ ...e, isWarning: false }));
+  } else if (state.activeLogFilter === 'warnings') {
+    itemsToRender = warnings.map(w => ({ ...w, isWarning: true }));
+  } else {
+    itemsToRender = [
+      ...errors.map(e => ({ ...e, isWarning: false })),
+      ...warnings.map(w => ({ ...w, isWarning: true }))
+    ];
+  }
+
+  if (itemsToRender.length === 0) {
+    errorsList.innerHTML = '<div style="color:var(--text-muted);font-size:12px;padding:14px;text-align:center;background:var(--bg-dark-2);border-radius:6px;border:1px dashed var(--border-subtle);">Nessun errore o avviso da mostrare in questa vista.</div>';
     return;
   }
 
-  errors.forEach((err) => {
+  itemsToRender.forEach((item) => {
+    const isWarn = item.isWarning;
     const card = document.createElement('div');
-    card.className = 'error-card';
+    card.className = `error-card ${isWarn ? 'warning' : ''}`;
 
-    const diag = diagnoseLatexError(err);
+    const diag = isWarn ? null : diagnoseLatexError(item);
+    const hasLine = typeof item.line === 'number' && item.line > 0;
+    const fileLabel = item.file || 'main.tex';
+    const isCurrentFile = fileLabel === state.currentFile;
 
     card.innerHTML = `
       <div class="error-card-header">
         <div class="error-card-title">
-          <span class="error-line-badge">Riga ${err.line || '?'}</span>
-          <span class="error-file-badge">${escapeHtml(err.file || 'sorgente')}</span>
+          <span class="error-type-tag ${isWarn ? 'warning' : 'error'}">${isWarn ? '⚠️ Avviso' : '🔴 Errore'}</span>
+          <span class="error-line-badge">${hasLine ? `Riga ${item.line}` : '⚙️ Globale / Preamble'}</span>
+          <span class="error-file-badge" title="${escapeHtml(fileLabel)}">
+            📄 ${escapeHtml(fileLabel)}${isCurrentFile ? ' (attivo)' : ''}
+          </span>
         </div>
-        <button class="btn-error-assist" title="Spiegazione e Soluzione Guidata">
-          💡 Risolvi
-        </button>
+        <div class="error-card-actions">
+          ${hasLine ? `
+            <button class="btn-jump-code" title="Vai a riga ${item.line} in ${escapeHtml(fileLabel)}">
+              ↗ Vai al codice
+            </button>
+          ` : ''}
+          ${diag ? `
+            <button class="btn-error-assist" title="Spiegazione e Soluzione Guidata">
+              💡 Risolvi
+            </button>
+          ` : ''}
+          <button class="btn-dismiss-card" title="Nascondi questo messaggio">✕</button>
+        </div>
       </div>
-      <div class="error-card-msg">${escapeHtml(err.message)}</div>
-      ${err.errorSnippet ? `<pre class="error-card-snippet">${escapeHtml(err.errorSnippet)}</pre>` : ''}
-      <div class="error-assist-panel hidden">
-        <div class="assist-section">
-          <span class="assist-label">🔍 ${escapeHtml(diag.title)}</span>
-          <span class="assist-text">${diag.explanation}</span>
+      <div class="error-card-msg">${escapeHtml(item.message || (isWarn ? 'Avviso LaTeX' : 'Errore'))}</div>
+      ${item.errorSnippet ? `<pre class="error-card-snippet"><code>${escapeHtml(item.errorSnippet)}</code></pre>` : ''}
+      ${diag ? `
+        <div class="error-assist-panel hidden">
+          <div class="assist-section">
+            <span class="assist-label">🔍 ${escapeHtml(diag.title)}</span>
+            <span class="assist-text">${diag.explanation}</span>
+          </div>
+          <div class="assist-section">
+            <span class="assist-label">🎯 Causa</span>
+            <span class="assist-text">${diag.cause}</span>
+          </div>
+          <div class="assist-section">
+            <span class="assist-label">🛠️ Soluzione</span>
+            <span class="assist-text">${diag.suggestion}</span>
+          </div>
+          ${diag.fix ? `
+            <button class="btn-quick-fix">
+              ⚡ ${escapeHtml(diag.fix.label)}
+            </button>
+          ` : ''}
         </div>
-        <div class="assist-section">
-          <span class="assist-label">🎯 Causa</span>
-          <span class="assist-text">${diag.cause}</span>
-        </div>
-        <div class="assist-section">
-          <span class="assist-label">🛠️ Soluzione</span>
-          <span class="assist-text">${diag.suggestion}</span>
-        </div>
-        ${diag.fix ? `
-          <button class="btn-quick-fix">
-            ⚡ ${escapeHtml(diag.fix.label)}
-          </button>
-        ` : ''}
-      </div>
+      ` : ''}
     `;
 
+    // Click anywhere on card (except assist/fix/dismiss) jumps to code
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-error-assist') || e.target.closest('.btn-quick-fix')) return;
-      if (state.editor && err.line) {
-        state.editor.revealLineInCenter(err.line);
-        state.editor.setPosition({ lineNumber: err.line, column: 1 });
-        state.editor.focus();
-        if (window.innerWidth <= 768) {
-          switchMobileView('editor');
-        }
-      }
+      if (e.target.closest('.btn-error-assist') || e.target.closest('.btn-quick-fix') || e.target.closest('.btn-dismiss-card')) return;
+      jumpToErrorLine(item);
     });
+
+    const btnJump = card.querySelector('.btn-jump-code');
+    if (btnJump) {
+      btnJump.addEventListener('click', (e) => {
+        e.stopPropagation();
+        jumpToErrorLine(item);
+      });
+    }
+
+    const btnDismiss = card.querySelector('.btn-dismiss-card');
+    if (btnDismiss) {
+      btnDismiss.addEventListener('click', (e) => {
+        e.stopPropagation();
+        card.style.opacity = '0';
+        card.style.transform = 'scale(0.95)';
+        setTimeout(() => {
+          card.remove();
+          if (errorsList.children.length === 0) {
+            errorsList.innerHTML = '<div style="color:var(--text-muted);font-size:12px;padding:12px;text-align:center;">Tutti i messaggi sono stati ignorati.</div>';
+          }
+        }, 150);
+      });
+    }
 
     const btnAssist = card.querySelector('.btn-error-assist');
     const assistPanel = card.querySelector('.error-assist-panel');
-    btnAssist.addEventListener('click', (e) => {
-      e.stopPropagation();
-      assistPanel.classList.toggle('hidden');
-      btnAssist.textContent = assistPanel.classList.contains('hidden') ? '💡 Risolvi' : '▲ Chiudi';
-    });
+    if (btnAssist && assistPanel) {
+      btnAssist.addEventListener('click', (e) => {
+        e.stopPropagation();
+        assistPanel.classList.toggle('hidden');
+        btnAssist.textContent = assistPanel.classList.contains('hidden') ? '💡 Risolvi' : '▲ Chiudi';
+      });
+    }
 
     const btnFix = card.querySelector('.btn-quick-fix');
-    if (btnFix && diag.fix) {
+    if (btnFix && diag && diag.fix) {
       btnFix.addEventListener('click', (e) => {
         e.stopPropagation();
         diag.fix.apply();
@@ -2069,18 +2313,26 @@ function renderErrorCards(errors) {
   });
 }
 
-function setMonacoErrors(errors) {
+// Monaco Error Markers Management
+function updateMonacoErrorMarkers() {
   if (!state.editor || !state.monaco) return;
   const model = state.editor.getModel();
   if (!model) return;
 
-  const markers = errors.map((err) => ({
+  const currentFile = state.currentFile;
+  const relevantErrors = (state.lastErrors || []).filter(err => {
+    // Only show markers for the current open file (eliminating ghost markers in other files)
+    const matchesFile = !err.file || err.file === currentFile;
+    return matchesFile && typeof err.line === 'number' && err.line > 0 && err.line <= model.getLineCount();
+  });
+
+  const markers = relevantErrors.map((err) => ({
     severity: state.monaco.MarkerSeverity.Error,
     message: err.message,
-    startLineNumber: err.line || 1,
+    startLineNumber: err.line,
     startColumn: 1,
-    endLineNumber: err.line || 1,
-    endColumn: 100
+    endLineNumber: err.line,
+    endColumn: model.getLineMaxColumn(err.line)
   }));
 
   state.monaco.editor.setModelMarkers(model, 'latex-compiler', markers);
@@ -2570,7 +2822,7 @@ resizer.addEventListener('dblclick', () => {
   showToast('Layout ripristinato a metà pagina (50%)');
 });
 
-// Interactive Terminal Buttons
+// Interactive Terminal & Error Management Controls
 const btnCopyTerminal = document.getElementById('btn-copy-terminal');
 if (btnCopyTerminal) {
   btnCopyTerminal.addEventListener('click', () => {
@@ -2589,23 +2841,118 @@ const btnClearTerminal = document.getElementById('btn-clear-terminal');
 if (btnClearTerminal) {
   btnClearTerminal.addEventListener('click', () => {
     if (rawLogContent) rawLogContent.textContent = 'Terminale pulito.';
-    if (errorsList) errorsList.innerHTML = '';
+    state.lastErrors = [];
+    state.lastWarnings = [];
+    updateRawLogsCount();
+    clearMonacoErrors();
+    renderDiagnosticSummary(true, 0, 0);
+    renderErrorCards();
     const termStatus = document.getElementById('terminal-status-badge');
+    const termDot = document.getElementById('terminal-dot');
     if (termStatus) {
       termStatus.className = 'terminal-status-tag';
       termStatus.textContent = 'Pronto';
     }
+    if (termDot) termDot.className = 'terminal-dot green';
+    compileErrorBadge.className = 'error-badge success';
+    compileErrorBadge.textContent = '0';
+    logsBadge.className = 'tab-badge';
+    logsBadge.textContent = '0';
     showToast('Terminale pulito');
   });
 }
 
-// Global shortcut Ctrl+\ to toggle between PDF preview and Output Terminal
+// Close terminal button - explicitly dismisses the terminal and returns to PDF
+const btnCloseTerminal = document.getElementById('btn-close-terminal');
+if (btnCloseTerminal) {
+  btnCloseTerminal.addEventListener('click', () => {
+    switchPreviewTab('pdf-view');
+    showToast('Tornato all\'anteprima PDF');
+  });
+}
+
+// Log Filters (Tutti, Errori, Avvisi)
+function setLogFilter(filterName) {
+  state.activeLogFilter = filterName;
+  const filterBtns = [
+    { id: 'btn-filter-all', name: 'all' },
+    { id: 'btn-filter-errors', name: 'errors' },
+    { id: 'btn-filter-warnings', name: 'warnings' }
+  ];
+  filterBtns.forEach(f => {
+    const btn = document.getElementById(f.id);
+    if (btn) btn.classList.toggle('active-filter', f.name === filterName);
+  });
+  renderErrorCards();
+}
+
+const btnFilterAll = document.getElementById('btn-filter-all');
+const btnFilterErrors = document.getElementById('btn-filter-errors');
+const btnFilterWarnings = document.getElementById('btn-filter-warnings');
+if (btnFilterAll) btnFilterAll.addEventListener('click', () => setLogFilter('all'));
+if (btnFilterErrors) btnFilterErrors.addEventListener('click', () => setLogFilter('errors'));
+if (btnFilterWarnings) btnFilterWarnings.addEventListener('click', () => setLogFilter('warnings'));
+
+// Collapsible & Closable Raw Console
+function updateRawLogsCount() {
+  const meta = document.getElementById('raw-log-lines-count');
+  if (meta && rawLogContent) {
+    const text = rawLogContent.textContent || '';
+    const lineCount = text ? text.split('\n').length : 0;
+    meta.textContent = `(${lineCount} righe)`;
+  }
+}
+
+const btnToggleRawLogs = document.getElementById('btn-toggle-raw-logs');
+const rawLogsBox = document.getElementById('raw-logs-box');
+const rawLogsToggleIcon = document.getElementById('raw-logs-toggle-icon');
+const rawLogsToggleLabel = document.getElementById('raw-logs-toggle-label');
+
+if (btnToggleRawLogs && rawLogsBox) {
+  btnToggleRawLogs.addEventListener('click', () => {
+    state.rawLogsCollapsed = !state.rawLogsCollapsed;
+    rawLogsBox.classList.toggle('collapsed', state.rawLogsCollapsed);
+    if (rawLogsToggleIcon) rawLogsToggleIcon.textContent = state.rawLogsCollapsed ? '⏶' : '⏷';
+    if (rawLogsToggleLabel) rawLogsToggleLabel.textContent = state.rawLogsCollapsed ? 'Espandi' : 'Riduci';
+  });
+}
+
+const btnCloseRawLogs = document.getElementById('btn-close-raw-logs');
+const reopenRawBar = document.getElementById('reopen-raw-logs-bar');
+const btnReopenRawLogs = document.getElementById('btn-reopen-raw-logs');
+
+if (btnCloseRawLogs && rawLogsBox && reopenRawBar) {
+  btnCloseRawLogs.addEventListener('click', () => {
+    rawLogsBox.classList.add('hidden');
+    reopenRawBar.classList.remove('hidden');
+    showToast('Output console grezzo nascosto. Puoi riaprirlo in basso.');
+  });
+}
+
+if (btnReopenRawLogs && rawLogsBox && reopenRawBar) {
+  btnReopenRawLogs.addEventListener('click', () => {
+    rawLogsBox.classList.remove('hidden');
+    reopenRawBar.classList.add('hidden');
+  });
+}
+
+// Global shortcut Ctrl+\ to toggle between PDF preview and Output Terminal, and Esc to close terminal
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
     e.preventDefault();
     const activeTab = document.querySelector('.p-tab.active');
     const isPdf = activeTab && activeTab.dataset.view === 'pdf-view';
     switchPreviewTab(isPdf ? 'logs-view' : 'pdf-view');
+    return;
+  }
+
+  // Esc key closes the logs/terminal view and returns to the PDF preview
+  if (e.key === 'Escape') {
+    const activeTab = document.querySelector('.p-tab.active');
+    if (activeTab && activeTab.dataset.view === 'logs-view') {
+      switchPreviewTab('pdf-view');
+      showToast('Tornato all\'anteprima PDF');
+    }
   }
 });
 

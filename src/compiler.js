@@ -85,7 +85,7 @@ export class LaTeXCompiler {
       return {
         success: false,
         pdfPath: null,
-        errors: [{ line: 1, message: 'Nessun compilatore LaTeX (latexmk o pdflatex) trovato nel PATH di sistema.', file: targetFile }],
+        errors: [{ line: null, message: 'Nessun compilatore LaTeX (latexmk o pdflatex) trovato nel PATH di sistema.', file: targetFile }],
         warnings: [],
         logs: 'Installa TeX Live o MiKTeX per abilitare la compilazione locale.',
         compiledFile: targetFile

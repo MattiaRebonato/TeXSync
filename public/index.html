@@ -304,11 +304,14 @@
         <div class="preview-content hidden" id="logs-view">
           <div class="terminal-bar">
             <div class="terminal-bar-left">
-              <span class="terminal-dot green"></span>
+              <span class="terminal-dot green" id="terminal-dot"></span>
               <span class="terminal-title">>_ TERMINALE DI COMPILAZIONE</span>
               <span class="terminal-status-tag" id="terminal-status-badge">Pronto</span>
             </div>
             <div class="terminal-bar-actions">
+              <button class="terminal-action-btn active-filter" id="btn-filter-all" title="Mostra tutti gli errori e avvisi">Tutti</button>
+              <button class="terminal-action-btn filter-pill-error" id="btn-filter-errors" title="Mostra solo errori bloccanti">Errori (0)</button>
+              <button class="terminal-action-btn filter-pill-warning" id="btn-filter-warnings" title="Mostra solo avvisi">Avvisi (0)</button>
               <button class="terminal-action-btn" id="btn-copy-terminal" title="Copia output terminale">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 Copia
@@ -317,16 +320,48 @@
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
                 Pulisci
               </button>
+              <button class="terminal-action-btn btn-close-terminal" id="btn-close-terminal" title="Chiudi console errori e torna all'anteprima PDF (Tasto Esc)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <span>Torna al PDF</span>
+              </button>
             </div>
           </div>
+
+          <div class="errors-summary-bar" id="errors-summary-bar">
+            <!-- Populated dynamically with diagnostic summary and status -->
+          </div>
+
           <div class="errors-list" id="errors-list">
             <!-- Populated with clickable error cards -->
           </div>
-          <div class="raw-logs-box">
-            <div class="logs-header">
-              <span>Output Console (latexmk / compiler output)</span>
+
+          <!-- Raw Console Output (Collapsible & Dismissible) -->
+          <div class="raw-logs-box" id="raw-logs-box">
+            <div class="logs-header" id="raw-logs-header">
+              <div class="logs-header-left">
+                <span class="logs-header-icon">💻</span>
+                <span>Output Console (latexmk / compiler output)</span>
+                <span class="raw-log-lines-count" id="raw-log-lines-count"></span>
+              </div>
+              <div class="logs-header-actions">
+                <button class="logs-toggle-btn" id="btn-toggle-raw-logs" title="Riduci o espandi la console">
+                  <span id="raw-logs-toggle-icon">⏷</span>
+                  <span id="raw-logs-toggle-label">Riduci</span>
+                </button>
+                <button class="logs-toggle-btn" id="btn-close-raw-logs" title="Chiudi l'output console grezzo">
+                  ✕ Chiudi Console
+                </button>
+              </div>
             </div>
             <pre id="raw-log-content">Nessun log disponibile. Premi "Ricompila" per avviare il compilatore LaTeX.</pre>
+          </div>
+
+          <!-- Re-open console bar if closed -->
+          <div class="reopen-raw-bar hidden" id="reopen-raw-logs-bar">
+            <button class="reopen-raw-btn" id="btn-reopen-raw-logs" title="Riapri l'output console completo">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              <span>Mostra Output Console Grezzo</span>
+            </button>
           </div>
         </div>
       </aside>

@@ -213,7 +213,7 @@ export function createServer(options = {}) {
     } catch (err) {
       res.status(500).json({
         success: false,
-        errors: [{ line: 1, message: err.message, file: 'main.tex' }],
+        errors: [{ line: null, message: err.message, file: 'main.tex' }],
         warnings: [],
         logs: err.stack || err.message,
         pdfUrl: null
