@@ -224,6 +224,24 @@ export class LaTeXCompiler {
       }
     }
 
+    // Fallback: If compilation failed but no specific errors were captured, extract a clear failure message
+    if (!isReallySuccessful && errors.length === 0) {
+      let fallbackMsg = 'Compilazione fallita.';
+      const failMatch = fullLogs.match(/Latexmk:\s*(.*)/i) || fullLogs.match(/Fatal error.*|Error:\s*(.*)/i);
+      if (failMatch) {
+        fallbackMsg = failMatch[1] || failMatch[0];
+      } else if (stderr.trim()) {
+        fallbackMsg = stderr.trim().split('\n')[0];
+      }
+      errors.push({
+        file: targetFile,
+        line: null,
+        message: fallbackMsg.trim(),
+        errorSnippet: '',
+        type: 'error'
+      });
+    }
+
     const logSummary = isReallySuccessful && pdfRelativePath 
       ? `\n>>> [TeXSync] PDF generato con successo nella cartella del file: "${pdfRelativePath}" (${(durationMs / 1000).toFixed(2)}s)\n`
       : `\n>>> [TeXSync] Compilazione fallita (${(durationMs / 1000).toFixed(2)}s)\n`;
@@ -480,6 +498,27 @@ export class LaTeXCompiler {
             line: lineNum,
             message: trimmed,
             type: 'warning'
+          });
+        }
+      }
+
+      // 5. Latexmk specific error lines
+      if (trimmed.startsWith('Latexmk:') && (
+        trimmed.toLowerCase().includes('could not find file') ||
+        trimmed.toLowerCase().includes('missing input file') ||
+        trimmed.toLowerCase().includes('failure') ||
+        trimmed.toLowerCase().includes('error')
+      )) {
+        const cleanMsg = trimmed.replace(/^Latexmk:\s*/i, '');
+        const key = `${defaultFile}:null:${cleanMsg}`;
+        if (!seenErrors.has(key)) {
+          seenErrors.add(key);
+          errors.push({
+            file: defaultFile,
+            line: null,
+            message: cleanMsg,
+            errorSnippet: '',
+            type: 'error'
           });
         }
       }
