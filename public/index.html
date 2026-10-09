@@ -148,6 +148,9 @@
         </div>
       </aside>
 
+      <!-- Draggable Resizer Handle between Sidebar and Editor -->
+      <div class="resizer-handle" id="sidebar-resizer" title="Trascina per ridimensionare l'albero dei file (doppio click per ripristinare 230px)"></div>
+
       <!-- Center: Editor Section -->
       <section class="editor-section" id="editor-section">
         <!-- Minimal Editor File Tab Header (Overleaf Style) -->
@@ -180,6 +183,12 @@
             <button class="btn-editor-action" id="btn-format-code" title="Formatta Codice LaTeX (Shift+Alt+F)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>
               <span>Formatta</span>
+            </button>
+
+            <!-- Only PDF Mode Button -->
+            <button class="btn-editor-action" id="btn-editor-only-pdf" title="Nascondi Editor e mostra solo il PDF (Ctrl+Alt+P)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+              <span>Solo PDF</span>
             </button>
           </div>
         </div>
@@ -255,6 +264,12 @@
         <span>PDF</span>
       </button>
 
+      <!-- Floating Editor Re-open Tab (Visible when in PDF-only mode) -->
+      <button class="expand-editor-tab hidden" id="btn-expand-editor" title="Riapri Editor e File (Esc / Ctrl+Alt+P)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        <span>Editor</span>
+      </button>
+
       <!-- Right Panel: Live PDF Viewer & Compiler Logs -->
       <aside class="preview-panel" id="preview-panel">
         <div class="preview-navbar">
@@ -282,6 +297,9 @@
             <button class="control-btn" id="btn-refresh-pdf" title="Ricarica PDF">⟳</button>
             <button class="control-btn" id="btn-open-pdf-tab" title="Apri PDF in un'altra scheda">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+            </button>
+            <button class="control-btn" id="btn-fullscreen-pdf" title="Mostra solo il PDF (Schermo intero / Nascondi editor)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
             </button>
             <button class="control-btn" id="btn-collapse-preview" title="Comprimi pannello destro (PDF / Log)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
@@ -981,6 +999,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
   <!-- Application Core -->
-  <script type="module" src="app.js?v=11"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>

@@ -278,22 +278,31 @@ export function createServer(options = {}) {
 
   // Serve any file or image asset directly from the room workspace or Yjs doc
   app.get(/^\/api\/file\/([^\/]+)\/(.+)$/, (req, res) => {
-    const roomName = decodeURIComponent(req.params[0]);
-    const filePath = decodeURIComponent(req.params[1]);
-    const room = rooms.get(roomName) || getOrCreateRoom(roomName);
+    const rawRoomName = req.params[0];
+    const rawFilePath = req.params[1];
+    const roomName = decodeURIComponent(rawRoomName);
+    const filePath = decodeURIComponent(rawFilePath);
+    const room = rooms.get(roomName) || rooms.get(rawRoomName) || getOrCreateRoom(roomName);
     const cleanPath = path.normalize(filePath).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '');
+    const forwardPath = cleanPath.replace(/\\/g, '/');
 
-    const targetDirs = [room.projectDir, path.join(dataDir, `workspace_${room.name}`)].filter(Boolean);
+    const targetDirs = [
+      room.projectDir,
+      path.join(dataDir, `workspace_${room.name}`),
+      path.join(dataDir, `workspace_${encodeURIComponent(roomName)}`),
+      path.join(dataDir, `workspace_${roomName}`)
+    ].filter(Boolean);
+
     for (const tDir of targetDirs) {
       const fullPath = path.join(tDir, cleanPath);
       if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-        return res.sendFile(path.resolve(fullPath));
+        return res.sendFile(path.resolve(fullPath), { dotfiles: 'allow' });
       }
     }
 
-    // Check filesMap in memory
+    // Check filesMap in memory (try normalized, forward-slashed, and raw paths)
     const filesMap = room.doc.getMap('files');
-    const fileEntry = filesMap.get(cleanPath);
+    const fileEntry = filesMap.get(cleanPath) || filesMap.get(forwardPath) || filesMap.get(filePath);
     if (fileEntry && fileEntry.data) {
       const buffer = Buffer.from(fileEntry.data, 'base64');
       const ext = path.extname(cleanPath).toLowerCase();

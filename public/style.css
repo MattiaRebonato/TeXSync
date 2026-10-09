@@ -484,6 +484,10 @@ body {
   position: relative;
 }
 
+.sidebar.resizing {
+  transition: none !important;
+}
+
 .sidebar.collapsed {
   width: 0 !important;
   min-width: 0 !important;
@@ -492,6 +496,10 @@ body {
   border-right: none !important;
   overflow: hidden !important;
   pointer-events: none !important;
+  display: none !important;
+}
+
+.sidebar.collapsed + #sidebar-resizer {
   display: none !important;
 }
 
@@ -1136,6 +1144,71 @@ body {
   overflow: hidden !important;
   pointer-events: none !important;
   display: none !important;
+}
+
+/* ================= Solo PDF Mode (Only PDF / Fullscreen Preview) ================= */
+.workspace.workspace-pdf-only .sidebar,
+.workspace.workspace-pdf-only #sidebar-resizer,
+.workspace.workspace-pdf-only .editor-section,
+.workspace.workspace-pdf-only #resizer,
+.workspace.workspace-pdf-only .expand-sidebar-tab {
+  display: none !important;
+}
+
+.workspace.workspace-pdf-only .preview-panel {
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  border-left: none !important;
+  flex: 1 !important;
+}
+
+.expand-editor-tab {
+  position: absolute;
+  left: 0;
+  top: 48px;
+  z-index: 100;
+  background: linear-gradient(180deg, #1f232b 0%, #15181e 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: none;
+  color: var(--text-secondary);
+  border-radius: 0 6px 6px 0;
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 3px 4px 14px rgba(0, 0, 0, 0.55);
+  transition: all 0.2s ease;
+}
+
+.expand-editor-tab:hover {
+  background: linear-gradient(180deg, #262c36 0%, #1a1e26 100%);
+  color: #10b981;
+  transform: translateX(2px);
+}
+
+.expand-editor-tab.hidden {
+  display: none !important;
+}
+
+#btn-fullscreen-pdf.active {
+  background: rgba(16, 185, 129, 0.25) !important;
+  border-color: rgba(16, 185, 129, 0.6) !important;
+  color: #34d399 !important;
+}
+
+#btn-editor-only-pdf {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+#btn-editor-only-pdf:hover {
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.5);
 }
 
 .preview-navbar {
