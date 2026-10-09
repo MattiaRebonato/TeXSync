@@ -104,14 +104,14 @@ export class LaTeXCompiler {
     let command = '';
     if (compiler === 'latexmk') {
       if (engine === 'xelatex') {
-        command = `latexmk -xelatex -interaction=nonstopmode -synctex=1 -f -g -outdir=build "${fileNameOnly}"`;
+        command = `latexmk -xelatex -interaction=nonstopmode -synctex=1 -file-line-error -outdir=build "${fileNameOnly}"`;
       } else {
-        command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -f -g -outdir=build "${fileNameOnly}"`;
+        command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -file-line-error -outdir=build "${fileNameOnly}"`;
       }
     } else if (engine === 'xelatex') {
-      command = `xelatex -synctex=1 -interaction=nonstopmode -output-directory=build "${fileNameOnly}"`;
+      command = `xelatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
     } else {
-      command = `pdflatex -synctex=1 -interaction=nonstopmode -output-directory=build "${fileNameOnly}"`;
+      command = `pdflatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
     }
 
     const startTime = Date.now();
@@ -132,21 +132,25 @@ export class LaTeXCompiler {
 
     const durationMs = Date.now() - startTime;
     let fullLogs = `${stdout}\n${stderr}`;
-    let errors = this.parseErrors(fullLogs, targetFile);
 
-    // Fallback: If no errors were parsed from stdout/stderr, inspect the build log file
+    // Read the primary build log file from build/
+    // In multi-pass builds (latexmk), the .log file contains the output of the final pass
     const logFilePath = path.join(buildDir, fileNameOnly.replace(/\.tex$/i, '.log'));
-    if (errors.length === 0 && fs.existsSync(logFilePath)) {
+    let logFileContent = '';
+    if (fs.existsSync(logFilePath)) {
       try {
-        const logContent = fs.readFileSync(logFilePath, 'utf8');
-        const logErrors = this.parseErrors(logContent, targetFile);
-        if (logErrors.length > 0) {
-          errors = logErrors;
-        }
+        logFileContent = fs.readFileSync(logFilePath, 'utf8');
       } catch {}
     }
 
-    const warnings = this.parseWarnings(fullLogs);
+    // Parse structured errors & warnings
+    const parsedFromLog = this.parseLogOutput(logFileContent, targetFile, projectDir);
+    const parsedFromConsole = this.parseLogOutput(fullLogs, targetFile, projectDir);
+
+    // Primary errors come from log file if available, supplemented by console output
+    let errors = parsedFromLog.errors.length > 0 ? parsedFromLog.errors : parsedFromConsole.errors;
+    let rawWarnings = [...parsedFromLog.warnings, ...parsedFromConsole.warnings];
+    let warnings = this.deduplicateWarnings(rawWarnings);
 
     // Locate PDF output
     const basePdfName = fileNameOnly.replace(/\.tex$/i, '.pdf');
@@ -171,10 +175,32 @@ export class LaTeXCompiler {
     let pdfRelativePath = null;
 
     // Check if the candidate PDF was generated or updated in this compile run
-    const isPdfFresh = candidatePdf && fs.existsSync(candidatePdf) && (fs.statSync(candidatePdf).mtimeMs >= startTime - 2000);
-    const fatalErrors = errors.filter(e => e.message && !e.message.toLowerCase().includes('warning'));
+    const candidatePdfExists = candidatePdf && fs.existsSync(candidatePdf);
+    const isPdfFresh = candidatePdfExists && (fs.statSync(candidatePdf).mtimeMs >= startTime - 2000);
 
-    if (candidatePdf && fs.existsSync(candidatePdf)) {
+    // Compilation is successful if:
+    // 1. Process exited with code 0 (success) AND the PDF exists, OR
+    // 2. PDF was updated fresh and there are no fatal errors
+    let isReallySuccessful = false;
+    if (success && candidatePdfExists) {
+      isReallySuccessful = true;
+      // If compiler exited cleanly with 0 and produced PDF, demote any transient parsed errors
+      if (errors.length > 0) {
+        for (const err of errors) {
+          warnings.push({
+            file: err.file,
+            line: err.line,
+            message: `${err.message} (Recuperato automaticamente)`,
+            type: 'warning'
+          });
+        }
+        errors = [];
+      }
+    } else if (isPdfFresh && errors.length === 0) {
+      isReallySuccessful = true;
+    }
+
+    if (candidatePdfExists) {
       try {
         // Ensure the directory where the source .tex file is located has the PDF
         fs.mkdirSync(path.dirname(expectedPdfInFileDir), { recursive: true });
@@ -197,8 +223,6 @@ export class LaTeXCompiler {
         pdfRelativePath = path.relative(projectDir, candidatePdf).split(path.sep).join('/');
       }
     }
-
-    const isReallySuccessful = (success || isPdfFresh) && fatalErrors.length === 0;
 
     const logSummary = isReallySuccessful && pdfRelativePath 
       ? `\n>>> [TeXSync] PDF generato con successo nella cartella del file: "${pdfRelativePath}" (${(durationMs / 1000).toFixed(2)}s)\n`
@@ -247,45 +271,242 @@ export class LaTeXCompiler {
     } catch {}
   }
 
-  parseErrors(logs, defaultFile) {
+  /**
+   * Intelligently parses LaTeX logs and compiler output into structured errors and warnings.
+   */
+  parseLogOutput(logs, defaultFile, projectDir = null) {
     const errors = [];
+    const warnings = [];
+    if (!logs) return { errors, warnings };
+
     const lines = logs.split(/\r?\n/);
+    const seenErrors = new Set();
+    const seenWarnings = new Set();
+
+    const normalizeFilePath = (rawPath) => {
+      if (!rawPath) return defaultFile;
+      let cleaned = rawPath.trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/');
+      if (cleaned.startsWith('./')) cleaned = cleaned.slice(2);
+      if (projectDir) {
+        const normProj = projectDir.replace(/\\/g, '/').replace(/\/+$/, '');
+        if (cleaned.startsWith(normProj + '/')) {
+          cleaned = cleaned.slice(normProj.length + 1);
+        }
+      }
+      return cleaned || defaultFile;
+    };
+
+    const fileStack = [defaultFile];
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (line.startsWith('! ')) {
-        const message = line.substring(2);
-        let lineNum = null;
-        let file = defaultFile;
+      const line = lines[i];
+      const trimmed = line.trim();
 
-        // Look ahead for "l.<number>"
-        for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
-          const match = lines[j].match(/^l\.(\d+)/);
-          if (match) {
-            lineNum = parseInt(match[1], 10);
+      // Track file paren nesting: (./subfolder/chapter.tex
+      const fileOpenMatch = line.match(/\((["']?[^()\s"]+\.(?:tex|sty|cls|aux|bbl|bib)["']?)/);
+      if (fileOpenMatch) {
+        const opened = normalizeFilePath(fileOpenMatch[1]);
+        if (opened.endsWith('.tex') || opened.endsWith('.sty') || opened.endsWith('.cls')) {
+          fileStack.push(opened);
+        }
+      }
+      if (line.includes(')') && fileStack.length > 1) {
+        const closes = (line.match(/\)/g) || []).length;
+        const opens = (line.match(/\(/g) || []).length;
+        if (closes > opens) {
+          for (let c = 0; c < Math.min(closes - opens, fileStack.length - 1); c++) {
+            fileStack.pop();
+          }
+        }
+      }
+
+      const currentFile = fileStack[fileStack.length - 1] || defaultFile;
+
+      // 1. -file-line-error format: "filepath:lineno: error/warning message"
+      // Example: ./main.tex:24: Undefined control sequence.
+      const fileLineMatch = trimmed.match(/^([a-zA-Z0-9_\-./\\:\s]+?\.(?:tex|sty|cls|bib)):(\d+):\s*(.*)$/);
+      if (fileLineMatch) {
+        const errorFile = normalizeFilePath(fileLineMatch[1]);
+        const lineNum = parseInt(fileLineMatch[2], 10);
+        let message = fileLineMatch[3].trim();
+
+        const isWarning = message.startsWith('Warning:') || 
+                          message.startsWith('LaTeX Warning:') || 
+                          message.includes('Warning:');
+
+        let errorSnippet = '';
+        for (let j = i + 1; j < Math.min(lines.length, i + 15); j++) {
+          const ahead = lines[j].trim();
+          if (ahead.startsWith('l.') || ahead.match(/^l\.(\d+)/)) {
+            errorSnippet = ahead;
+            break;
+          }
+          if (ahead.startsWith('!') || ahead.match(/^[a-zA-Z0-9_\-./\\]+\.(?:tex|sty|cls):\d+:/)) {
             break;
           }
         }
 
-        errors.push({
-          line: lineNum || 1,
-          message,
-          file
-        });
+        if (isWarning) {
+          const key = `${errorFile}:${lineNum}:${message}`;
+          if (!seenWarnings.has(key)) {
+            seenWarnings.add(key);
+            warnings.push({
+              file: errorFile,
+              line: lineNum,
+              message,
+              type: 'warning'
+            });
+          }
+        } else {
+          if (message.startsWith('! ')) message = message.slice(2);
+          const key = `${errorFile}:${lineNum}:${message}`;
+          if (!seenErrors.has(key)) {
+            seenErrors.add(key);
+            errors.push({
+              file: errorFile,
+              line: lineNum,
+              message,
+              errorSnippet,
+              type: 'error'
+            });
+          }
+        }
+        continue;
+      }
+
+      // 2. Classic TeX error format: "! <message>"
+      if (trimmed.startsWith('! ')) {
+        const rawMsg = trimmed.slice(2).trim();
+
+        // Skip non-actionable summary lines
+        if (
+          rawMsg.startsWith('==> Fatal error occurred') ||
+          rawMsg.includes('no output PDF file produced')
+        ) {
+          continue;
+        }
+
+        // Check if this is a warning or package info starting with "! "
+        if (
+          rawMsg.startsWith('LaTeX Warning') ||
+          rawMsg.startsWith('LaTeX Font Warning') ||
+          rawMsg.includes(' Warning:') ||
+          rawMsg.includes(' Info:') ||
+          rawMsg.startsWith('pdfTeX warning')
+        ) {
+          const key = `${currentFile}:${rawMsg}`;
+          if (!seenWarnings.has(key)) {
+            seenWarnings.add(key);
+            warnings.push({
+              file: currentFile,
+              line: null,
+              message: rawMsg,
+              type: 'warning'
+            });
+          }
+          continue;
+        }
+
+        if (rawMsg === 'Emergency stop.' && errors.length > 0) {
+          continue;
+        }
+
+        let lineNum = null;
+        let errorSnippet = '';
+        let message = rawMsg;
+
+        for (let j = i + 1; j < Math.min(lines.length, i + 25); j++) {
+          const nextTrimmed = lines[j].trim();
+          const lMatch = nextTrimmed.match(/^l\.(\d+)\s*(.*)$/);
+          if (lMatch) {
+            lineNum = parseInt(lMatch[1], 10);
+            errorSnippet = nextTrimmed;
+            break;
+          }
+          if (nextTrimmed.startsWith('! ') || nextTrimmed.match(/^[a-zA-Z0-9_\-./\\]+\.(?:tex|sty|cls):\d+:/)) {
+            break;
+          }
+        }
+
+        const key = `${currentFile}:${lineNum || 'null'}:${message}`;
+        if (!seenErrors.has(key)) {
+          seenErrors.add(key);
+          errors.push({
+            file: currentFile,
+            line: lineNum, // integer or null, NEVER fake 1!
+            message,
+            errorSnippet,
+            type: 'error'
+          });
+        }
+        continue;
+      }
+
+      // 3. LaTeX & Package Warnings
+      if (
+        trimmed.startsWith('LaTeX Warning:') ||
+        trimmed.startsWith('LaTeX Font Warning:') ||
+        trimmed.includes(' Warning:') ||
+        trimmed.startsWith('Package rerunfilecheck Warning:')
+      ) {
+        let lineNum = null;
+        const lineMatch = trimmed.match(/input line\s+(\d+)/i) || trimmed.match(/lines?\s+(\d+)/i);
+        if (lineMatch) lineNum = parseInt(lineMatch[1], 10);
+
+        const key = `${currentFile}:${lineNum || 'null'}:${trimmed}`;
+        if (!seenWarnings.has(key)) {
+          seenWarnings.add(key);
+          warnings.push({
+            file: currentFile,
+            line: lineNum,
+            message: trimmed,
+            type: 'warning'
+          });
+        }
+        continue;
+      }
+
+      // 4. Overfull / Underfull \hbox
+      if (trimmed.startsWith('Overfull \\hbox') || trimmed.startsWith('Underfull \\hbox')) {
+        let lineNum = null;
+        const lineMatch = trimmed.match(/lines?\s+(\d+)/i);
+        if (lineMatch) lineNum = parseInt(lineMatch[1], 10);
+
+        const key = `${currentFile}:${lineNum || 'null'}:${trimmed}`;
+        if (!seenWarnings.has(key)) {
+          seenWarnings.add(key);
+          warnings.push({
+            file: currentFile,
+            line: lineNum,
+            message: trimmed,
+            type: 'warning'
+          });
+        }
       }
     }
 
-    return errors;
+    return { errors, warnings };
+  }
+
+  deduplicateWarnings(warningsList) {
+    const seen = new Set();
+    const result = [];
+    for (const w of warningsList) {
+      const msg = typeof w === 'string' ? w : w.message;
+      const key = `${w.file || ''}:${w.line || ''}:${msg}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(w);
+      }
+    }
+    return result.slice(0, 50);
+  }
+
+  parseErrors(logs, defaultFile) {
+    return this.parseLogOutput(logs, defaultFile).errors;
   }
 
   parseWarnings(logs) {
-    const warnings = [];
-    const lines = logs.split(/\r?\n/);
-    for (const line of lines) {
-      if (line.includes('LaTeX Warning:') || line.includes('Package rerunfilecheck Warning:')) {
-        warnings.push(line.trim());
-      }
-    }
-    return warnings.slice(0, 15);
+    return this.parseLogOutput(logs).warnings;
   }
 }
