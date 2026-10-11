@@ -1890,18 +1890,49 @@ function diagnoseLatexError(err) {
       'midrule': 'booktabs',
       'bottomrule': 'booktabs',
       'cancel': 'cancel',
+      'bcancel': 'cancel',
+      'xcancel': 'cancel',
       'multirow': 'multirow',
       'geometry': 'geometry',
+      'newgeometry': 'geometry',
       'blindtext': 'blindtext',
       'lipsum': 'lipsum',
       'subcaption': 'subcaption',
+      'subfigure': 'subcaption',
+      'subtable': 'subcaption',
       'captionof': 'caption',
       'tikz': 'tikz',
       'tikzpicture': 'tikz',
       'draw': 'tikz',
       'node': 'tikz',
       'setstretch': 'setspace',
-      'algorithm': 'algorithm2e'
+      'algorithm': 'algorithm2e',
+      'SI': 'siunitx',
+      'si': 'siunitx',
+      'num': 'siunitx',
+      'ang': 'siunitx',
+      'qty': 'siunitx',
+      'unit': 'siunitx',
+      'lstinline': 'listings',
+      'mintinline': 'minted',
+      'enquote': 'csquotes',
+      'cref': 'cleveref',
+      'Cref': 'cleveref',
+      'citep': 'natbib',
+      'citet': 'natbib',
+      'citealp': 'natbib',
+      'autocite': 'biblatex',
+      'parencite': 'biblatex',
+      'textcite': 'biblatex',
+      'todo': 'todonotes',
+      'missingfigure': 'todonotes',
+      'euro': 'eurosym',
+      'texteuro': 'textcomp',
+      'bm': 'bm',
+      'addplot': 'pgfplots',
+      'axis': 'pgfplots',
+      'tcbox': 'tcolorbox',
+      'multicols': 'multicol'
     };
 
     const suggestedPackage = cmd ? packageMap[cmd] : null;
@@ -1927,8 +1958,38 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 2. Missing $ inserted
-  if (msg.includes('missing $ inserted') || msg.includes('extra }, or forgotten $')) {
+  // 2. Misplaced alignment tab character &
+  if (msg.includes('misplaced alignment tab') || msg.includes('alignment tab character &') || msg.includes('extra alignment tab')) {
+    return {
+      title: "Carattere '&' non protetto (Misplaced alignment tab)",
+      explanation: "Il carattere <code>&</code> in LaTeX è riservato all'allineamento delle tabelle (tabular) e formule (align). Nel testo normale deve essere scritto come <code>\\&</code>.",
+      cause: "È stato inserito un carattere <code>&</code> nel testo normale senza barra inversa, oppure ci sono troppe colonne in una riga di tabella.",
+      suggestion: line ? `Alla riga ${line}, sostituisci <code>&</code> con <code>\\&</code> se si tratta di testo normale.` : 'Sostituisci & con \\&.',
+      fix: line ? {
+        label: 'Sostituisci & con \\& nella riga',
+        apply: () => escapeAmpersandsOnLine(line)
+      } : null
+    };
+  }
+
+  // 3. Command already defined (\newcommand clash)
+  if (msg.includes('already defined') || (msg.includes('command') && msg.includes('already defined'))) {
+    const cmdMatch = rawMsg.match(/Command \\([a-zA-Z]+) already defined/i) || (err.errorSnippet || '').match(/\\([a-zA-Z]+)/);
+    const cmdName = cmdMatch ? cmdMatch[1] : '';
+    return {
+      title: `Comando già definito${cmdName ? ': \\' + cmdName : ''}`,
+      explanation: `Il comando <code>\\${cmdName || 'indicato'}</code> è già stato definito da LaTeX o da un pacchetto caricato.`,
+      cause: "L'istruzione <code>\\newcommand</code> non può sovrascrivere comandi esistenti.",
+      suggestion: line ? `Alla riga ${line}, usa <code>\\renewcommand</code> al posto di <code>\\newcommand</code>.` : 'Usa \\renewcommand invece di \\newcommand.',
+      fix: line ? {
+        label: 'Usa \\renewcommand sulla riga',
+        apply: () => replaceOnLine(line, '\\newcommand', '\\renewcommand')
+      } : null
+    };
+  }
+
+  // 4. Missing $ inserted / Math delimiter error
+  if (msg.includes('missing $ inserted') || msg.includes('extra }, or forgotten $') || msg.includes('display math should end with $$')) {
     return {
       title: 'Carattere speciale o formula non racchiusa in $...$',
       explanation: 'I caratteri speciali come <code>_</code> (trattino basso) o le formule possono essere usati solo dentro la modalità matematica.',
@@ -1941,7 +2002,7 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 3. File not found
+  // 5. File not found
   if ((msg.includes('file') && msg.includes('not found')) || msg.includes("i can't find file")) {
     const fileMatch = rawMsg.match(/File ['`"]?([^'`"]+)['`"]? not found/i) || rawMsg.match(/I can't find file ['`"]?([^'`"]+)['`"]?/i);
     const missingName = fileMatch ? fileMatch[1] : '';
@@ -1953,7 +2014,7 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 4. Environment mismatch
+  // 6. Environment mismatch
   if (msg.includes('ended by') || (msg.includes('\\begin') && msg.includes('\\end'))) {
     const envMatch = rawMsg.match(/\\begin\{([^}]+)\} on input line \d+ ended by \\end\{([^}]+)\}/i);
     if (envMatch) {
@@ -1971,7 +2032,7 @@ function diagnoseLatexError(err) {
     }
   }
 
-  // 5. Environment undefined
+  // 7. Environment undefined
   if (msg.includes('environment') && msg.includes('undefined')) {
     const envMatch = rawMsg.match(/environment\s+([a-zA-Z0-9*]+)\s+undefined/i);
     const envName = envMatch ? envMatch[1] : '';
@@ -1985,7 +2046,13 @@ function diagnoseLatexError(err) {
       'matrix': 'amsmath',
       'cases': 'amsmath',
       'algorithmic': 'algorithmicx',
-      'algorithm': 'algorithm2e'
+      'algorithm': 'algorithm2e',
+      'lstlisting': 'listings',
+      'minted': 'minted',
+      'tikzpicture': 'tikz',
+      'tcolorbox': 'tcolorbox',
+      'tabularx': 'tabularx',
+      'multicols': 'multicol'
     };
     const needed = envPkgMap[envName] || 'amsmath';
     return {
@@ -2000,7 +2067,7 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 6. Paragraph ended before ... was complete (Runaway Argument)
+  // 8. Paragraph ended before ... was complete (Runaway Argument)
   if (msg.includes('paragraph ended before') || msg.includes('runaway argument')) {
     return {
       title: 'Parentesi graffa non chiusa (Runaway Argument)',
@@ -2010,7 +2077,7 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 7. Lonely item
+  // 9. Lonely item
   if (msg.includes('lonely \\item') || msg.includes('command \\item invalid in math mode') || msg.includes('something\'s wrong--perhaps a missing \\item')) {
     return {
       title: 'Comando \\item fuori da una lista',
@@ -2020,13 +2087,45 @@ function diagnoseLatexError(err) {
     };
   }
 
-  // 8. Missing \begin{document}
+  // 10. Missing \begin{document}
   if (msg.includes('missing \\begin{document}')) {
     return {
       title: 'Manca \\begin{document}',
       explanation: 'LaTeX richiede il comando \\begin{document} per delimitare la fine del preambolo e l\'inizio del testo.',
       cause: 'Il testo inizia prima del comando \\begin{document} oppure il comando è assente.',
       suggestion: 'Inserisci <code>\\begin{document}</code> dopo le dichiarazioni del preambolo.'
+    };
+  }
+
+  // 11. Undefined Reference / Citation
+  if (msg.includes('reference') && msg.includes('undefined')) {
+    const refMatch = rawMsg.match(/reference `([^']+)' on page \d+ undefined/i);
+    const refKey = refMatch ? refMatch[1] : '';
+    return {
+      title: `Riferimento non trovato${refKey ? ': ' + refKey : ''}`,
+      explanation: `Il riferimento <code>\\ref{${refKey || '...'}}</code> punta a un'etichetta non ancora risolta.`,
+      cause: `Manca <code>\\label{${refKey || '...'}}</code> nel codice, oppure serve una seconda passata di compilazione per aggiornare il file .aux.`,
+      suggestion: "Verifica l'etichetta nel sorgente o ricompila per completare la risoluzione incrociata."
+    };
+  }
+  if (msg.includes('citation') && msg.includes('undefined')) {
+    const citeMatch = rawMsg.match(/citation `([^']+)' on page \d+ undefined/i);
+    const citeKey = citeMatch ? citeMatch[1] : '';
+    return {
+      title: `Citazione bibliografica non trovata${citeKey ? ': ' + citeKey : ''}`,
+      explanation: `La chiave <code>\\cite{${citeKey || '...'}}</code> non corrisponde a nessuna voce del file .bib.`,
+      cause: 'La chiave bibliografica contiene un refuso o non è ancora presente nel file di bibliografia.',
+      suggestion: 'Apri il file .bib e verifica la correttezza del codice della citazione.'
+    };
+  }
+
+  // 12. Overfull / Underfull \hbox
+  if (msg.includes('overfull \\hbox')) {
+    return {
+      title: 'Testo oltre il margine (Overfull \\hbox)',
+      explanation: 'Una riga o una formula eccede la larghezza massima del paragrafo o della pagina.',
+      cause: 'Una parola lunga non sillababile o un elemento non divisibile sporge oltre il margine destro.',
+      suggestion: line ? `Alla riga ${line}, aggiungi un trattino di sillabazione facoltativo con <code>\\-</code> o inserisci <code>\\sloppy</code>.` : 'Verifica la larghezza della riga o delle formule.'
     };
   }
 
@@ -2086,6 +2185,27 @@ function escapeUnderscoresOnLine(lineNumber) {
   }], () => null);
 
   showToast(`✅ Trattini bassi convertiti in \\_ alla riga ${lineNumber}!`);
+  triggerCompile(true);
+}
+
+function escapeAmpersandsOnLine(lineNumber) {
+  if (!state.editor || !lineNumber) return;
+  const model = state.editor.getModel();
+  if (!model || lineNumber < 1 || lineNumber > model.getLineCount()) return;
+
+  const lineContent = model.getLineContent(lineNumber);
+  const updated = lineContent.replace(/(?<!\\)&/g, '\\&');
+  if (updated === lineContent) {
+    showToast('Nessun carattere & non protetto da correggere su questa riga.');
+    return;
+  }
+
+  model.pushEditOperations([], [{
+    range: new state.monaco.Range(lineNumber, 1, lineNumber, lineContent.length + 1),
+    text: updated
+  }], () => null);
+
+  showToast(`✅ Caratteri & convertiti in \\& alla riga ${lineNumber}!`);
   triggerCompile(true);
 }
 
@@ -2249,6 +2369,36 @@ function renderErrorCards() {
     return;
   }
 
+function jumpToRawLog(item) {
+  const rawBox = document.getElementById('raw-logs-box');
+  const rawPre = document.getElementById('raw-log-content');
+  if (!rawBox || !rawPre) return;
+
+  switchPreviewTab('logs-view');
+  rawBox.classList.remove('collapsed');
+  const toggleIcon = document.getElementById('raw-logs-toggle-icon');
+  const toggleLabel = document.getElementById('raw-logs-toggle-label');
+  if (toggleIcon) toggleIcon.textContent = '⏷';
+  if (toggleLabel) toggleLabel.textContent = 'Riduci';
+
+  const text = rawPre.textContent || '';
+  const searchPattern = (typeof item.line === 'number' && item.line > 0)
+    ? `:${item.line}:`
+    : (item.message ? item.message.slice(0, 25) : '');
+
+  if (searchPattern) {
+    const idx = text.indexOf(searchPattern);
+    if (idx !== -1) {
+      const linesBefore = text.slice(0, idx).split('\n').length;
+      const lineHeight = 16;
+      rawPre.scrollTop = Math.max(0, (linesBefore - 4) * lineHeight);
+      showToast(`Output console posizionato su riga ~${linesBefore}`);
+      return;
+    }
+  }
+  rawPre.scrollTop = rawPre.scrollHeight;
+}
+
   itemsToRender.forEach((item) => {
     const isWarn = item.isWarning;
     const card = document.createElement('div');
@@ -2274,6 +2424,12 @@ function renderErrorCards() {
               ↗ Vai al codice
             </button>
           ` : ''}
+          <button class="btn-copy-error" title="Copia questo errore">
+            📋 Copia
+          </button>
+          <button class="btn-log-link" title="Visualizza nell'output console completo">
+            💻 Log
+          </button>
           ${diag ? `
             <button class="btn-error-assist" title="Spiegazione e Soluzione Guidata">
               💡 Risolvi
@@ -2307,9 +2463,9 @@ function renderErrorCards() {
       ` : ''}
     `;
 
-    // Click anywhere on card (except assist/fix/dismiss) jumps to code
+    // Click anywhere on card (except buttons) jumps to code
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.btn-error-assist') || e.target.closest('.btn-quick-fix') || e.target.closest('.btn-dismiss-card')) return;
+      if (e.target.closest('.btn-error-assist') || e.target.closest('.btn-quick-fix') || e.target.closest('.btn-dismiss-card') || e.target.closest('.btn-copy-error') || e.target.closest('.btn-log-link')) return;
       jumpToErrorLine(item);
     });
 
@@ -2318,6 +2474,27 @@ function renderErrorCards() {
       btnJump.addEventListener('click', (e) => {
         e.stopPropagation();
         jumpToErrorLine(item);
+      });
+    }
+
+    const btnCopy = card.querySelector('.btn-copy-error');
+    if (btnCopy) {
+      btnCopy.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const copyText = `LaTeX ${isWarn ? 'Warning' : 'Error'} in ${fileLabel}${hasLine ? ' (line ' + item.line + ')' : ''}: ${item.message || ''}\n${item.errorSnippet || ''}`.trim();
+        navigator.clipboard?.writeText(copyText).then(() => {
+          showToast('📋 Messaggio copiato negli appunti!');
+        }).catch(() => {
+          showToast('Impossibile copiare il testo.');
+        });
+      });
+    }
+
+    const btnLog = card.querySelector('.btn-log-link');
+    if (btnLog) {
+      btnLog.addEventListener('click', (e) => {
+        e.stopPropagation();
+        jumpToRawLog(item);
       });
     }
 
@@ -2358,7 +2535,7 @@ function renderErrorCards() {
   });
 }
 
-// Monaco Error Markers Management
+// Monaco Error & Warning Markers Management
 function updateMonacoErrorMarkers() {
   if (!state.editor || !state.monaco) return;
   const model = state.editor.getModel();
@@ -2366,19 +2543,33 @@ function updateMonacoErrorMarkers() {
 
   const currentFile = state.currentFile;
   const relevantErrors = (state.lastErrors || []).filter(err => {
-    // Only show markers for the current open file (eliminating ghost markers in other files)
     const matchesFile = !err.file || err.file === currentFile;
     return matchesFile && typeof err.line === 'number' && err.line > 0 && err.line <= model.getLineCount();
   });
 
-  const markers = relevantErrors.map((err) => ({
-    severity: state.monaco.MarkerSeverity.Error,
-    message: err.message,
-    startLineNumber: err.line,
-    startColumn: 1,
-    endLineNumber: err.line,
-    endColumn: model.getLineMaxColumn(err.line)
-  }));
+  const relevantWarnings = (state.lastWarnings || []).filter(warn => {
+    const matchesFile = !warn.file || warn.file === currentFile;
+    return matchesFile && typeof warn.line === 'number' && warn.line > 0 && warn.line <= model.getLineCount();
+  });
+
+  const markers = [
+    ...relevantErrors.map((err) => ({
+      severity: state.monaco.MarkerSeverity.Error,
+      message: err.message,
+      startLineNumber: err.line,
+      startColumn: 1,
+      endLineNumber: err.line,
+      endColumn: model.getLineMaxColumn(err.line)
+    })),
+    ...relevantWarnings.map((warn) => ({
+      severity: state.monaco.MarkerSeverity.Warning,
+      message: warn.message,
+      startLineNumber: warn.line,
+      startColumn: 1,
+      endLineNumber: warn.line,
+      endColumn: model.getLineMaxColumn(warn.line)
+    }))
+  ];
 
   state.monaco.editor.setModelMarkers(model, 'latex-compiler', markers);
 }
@@ -2428,7 +2619,12 @@ function getCurrentPdfPosition() {
     }
   }
 
-  return { pageNumber: bestPage, pageOffsetRatio: Math.min(1, Math.max(0, pageOffsetRatio)) };
+  return {
+    pageNumber: bestPage,
+    pageOffsetRatio: Math.min(1, Math.max(0, pageOffsetRatio)),
+    rawScrollTop: container.scrollTop,
+    rawScrollHeight: container.scrollHeight
+  };
 }
 
 function restorePdfPosition(pos) {
@@ -2443,6 +2639,9 @@ function restorePdfPosition(pos) {
     const pageTopInScroll = (pageRect.top - containerRect.top) + container.scrollTop;
     const targetScrollTop = pageTopInScroll + (pos.pageOffsetRatio || 0) * pageRect.height;
     container.scrollTop = Math.max(0, targetScrollTop);
+  } else if (pos.rawScrollHeight > 0 && container.scrollHeight > 0) {
+    const ratio = pos.rawScrollTop / pos.rawScrollHeight;
+    container.scrollTop = Math.max(0, ratio * container.scrollHeight);
   }
 }
 
@@ -2471,12 +2670,11 @@ async function renderPdfDocument(url) {
     });
     const pdfDoc = await loadingTask.promise;
     currentPdfDoc = pdfDoc;
-    await renderPdfPages(pdfDoc, (state.zoomLevel || 100) / 100);
+    await renderPdfPages(pdfDoc, (state.zoomLevel || 100) / 100, savedPos);
 
-    // Restore page and scroll position across compilations
     if (savedPos) {
       state.lastPdfPosition = savedPos;
-      setTimeout(() => restorePdfPosition(savedPos), 30);
+      restorePdfPosition(savedPos);
     }
   } catch (err) {
     console.error('Error rendering PDF with PDF.js:', err);
@@ -2486,16 +2684,27 @@ async function renderPdfDocument(url) {
   }
 }
 
-async function renderPdfPages(pdfDoc, zoomScale = 1.0) {
+async function renderPdfPages(pdfDoc, zoomScale = 1.0, savedPos = null) {
   const container = document.getElementById('pdf-container');
   if (!container) return;
-  container.innerHTML = '';
 
   const numPages = pdfDoc.numPages;
-  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-    const page = await pdfDoc.getPage(pageNum);
+  // 1. Fetch all pages concurrently from PDF.js worker
+  const pagePromises = [];
+  for (let p = 1; p <= numPages; p++) {
+    pagePromises.push(pdfDoc.getPage(p));
+  }
+  const pages = await Promise.all(pagePromises);
+
+  // 2. Build off-DOM fragment with properly-sized skeleton wrappers
+  const fragment = document.createDocumentFragment();
+  const dpr = window.devicePixelRatio || 1;
+  const pageEntries = [];
+
+  for (let i = 0; i < pages.length; i++) {
+    const pageNum = i + 1;
+    const page = pages[i];
     const baseViewport = page.getViewport({ scale: 1.0 });
-    const dpr = window.devicePixelRatio || 1;
     const viewport = page.getViewport({ scale: zoomScale });
 
     const pageWrapper = document.createElement('div');
@@ -2533,29 +2742,66 @@ async function renderPdfPages(pdfDoc, zoomScale = 1.0) {
       handlePdfSyncTeX(pageNum, ptX, ptY, e.clientX, e.clientY);
     };
 
-    clickOverlay.addEventListener('dblclick', (e) => {
-      triggerSyncTeXFromEvent(e);
-    });
-
+    clickOverlay.addEventListener('dblclick', triggerSyncTeXFromEvent);
     clickOverlay.addEventListener('click', (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        triggerSyncTeXFromEvent(e);
-      }
+      if (e.ctrlKey || e.metaKey) triggerSyncTeXFromEvent(e);
     });
 
-    // Dedicated layer for hyperlinks (ToC, \ref, \cite, URLs)
+    // Dedicated layer for hyperlinks
     const annotLayer = document.createElement('div');
     annotLayer.className = 'pdf-annotation-layer';
 
     pageWrapper.appendChild(canvas);
     pageWrapper.appendChild(clickOverlay);
     pageWrapper.appendChild(annotLayer);
-    container.appendChild(pageWrapper);
+    fragment.appendChild(pageWrapper);
 
-    await page.render({ canvasContext: ctx, viewport }).promise;
+    pageEntries.push({
+      pageNum,
+      page,
+      viewport,
+      canvas,
+      ctx,
+      annotLayer
+    });
+  }
 
-    // Render interactive link annotations
-    await renderPageAnnotations(page, pdfDoc, viewport, annotLayer);
+  // 3. ATOMIC DOM SWAP: All wrappers exist with correct dimensions immediately
+  container.replaceChildren(fragment);
+
+  // 4. INSTANT SCROLL RESTORE (0ms delay in same synchronous tick):
+  // Set scroll BEFORE browser repaints so user never sees scroll at 0 or page 1!
+  if (savedPos) {
+    restorePdfPosition(savedPos);
+  }
+
+  // 5. Prioritize rendering the visible page first!
+  const targetPageNum = (savedPos && savedPos.pageNumber) ? Math.min(savedPos.pageNumber, numPages) : 1;
+  const targetEntry = pageEntries.find(e => e.pageNum === targetPageNum) || pageEntries[0];
+
+  if (targetEntry) {
+    try {
+      await targetEntry.page.render({ canvasContext: targetEntry.ctx, viewport: targetEntry.viewport }).promise;
+      await renderPageAnnotations(targetEntry.page, pdfDoc, targetEntry.viewport, targetEntry.annotLayer);
+      if (savedPos) restorePdfPosition(savedPos);
+    } catch (e) {
+      console.warn('Failed rendering priority page:', e);
+    }
+  }
+
+  // 6. Render all remaining pages
+  for (const entry of pageEntries) {
+    if (entry === targetEntry) continue;
+    try {
+      await entry.page.render({ canvasContext: entry.ctx, viewport: entry.viewport }).promise;
+      await renderPageAnnotations(entry.page, pdfDoc, entry.viewport, entry.annotLayer);
+    } catch (err) {
+      console.warn(`Failed rendering page ${entry.pageNum}:`, err);
+    }
+  }
+
+  if (savedPos) {
+    restorePdfPosition(savedPos);
   }
 }
 
@@ -2728,6 +2974,10 @@ async function renderPageAnnotations(page, pdfDoc, viewport, layer) {
 
       const linkEl = document.createElement('a');
       linkEl.className = 'pdf-link-annotation';
+      linkEl.dataset.baseLeft = (left / viewport.scale);
+      linkEl.dataset.baseTop = (top / viewport.scale);
+      linkEl.dataset.baseWidth = (width / viewport.scale);
+      linkEl.dataset.baseHeight = (height / viewport.scale);
       linkEl.style.left = `${Math.round(left)}px`;
       linkEl.style.top = `${Math.round(top)}px`;
       linkEl.style.width = `${Math.round(width)}px`;
@@ -3020,36 +3270,149 @@ if (compileErrorBadge) {
 
 if (btnZoomIn) {
   btnZoomIn.addEventListener('click', () => {
-    state.zoomLevel = Math.min(200, state.zoomLevel + 20);
+    state.zoomLevel = Math.min(300, state.zoomLevel + 15);
     applyPdfZoom();
   });
 }
 
 if (btnZoomOut) {
   btnZoomOut.addEventListener('click', () => {
-    state.zoomLevel = Math.max(60, state.zoomLevel - 20);
+    state.zoomLevel = Math.max(40, state.zoomLevel - 15);
     applyPdfZoom();
   });
 }
+
+let pdfZoomDebounceTimer = null;
+let isUpdatingResolution = false;
 
 function applyPdfZoom() {
   zoomLabel.textContent = `${state.zoomLevel}%`;
   const scale = state.zoomLevel / 100;
   const container = document.getElementById('pdf-container');
+
   if (container && currentPdfDoc) {
     const savedPos = getCurrentPdfPosition() || state.lastPdfPosition;
-    renderPdfPages(currentPdfDoc, scale).then(() => {
+
+    // 1. INSTANT 0ms visual scale: immediately resize wrappers, canvases, and link annotations
+    const wrappers = container.querySelectorAll('.pdf-page-wrapper');
+    if (wrappers.length > 0) {
+      wrappers.forEach((wrapper) => {
+        const baseW = parseFloat(wrapper.dataset.baseWidth) || 595;
+        const baseH = parseFloat(wrapper.dataset.baseHeight) || 842;
+        const newW = Math.floor(baseW * scale);
+        const newH = Math.floor(baseH * scale);
+
+        wrapper.style.width = `${newW}px`;
+        wrapper.style.height = `${newH}px`;
+
+        const canvas = wrapper.querySelector('.pdf-canvas');
+        if (canvas) {
+          canvas.style.width = `${newW}px`;
+          canvas.style.height = `${newH}px`;
+        }
+
+        const links = wrapper.querySelectorAll('.pdf-link-annotation');
+        links.forEach((l) => {
+          const bw = parseFloat(l.dataset.baseWidth);
+          const bh = parseFloat(l.dataset.baseHeight);
+          const bl = parseFloat(l.dataset.baseLeft);
+          const bt = parseFloat(l.dataset.baseTop);
+          if (!isNaN(bw) && !isNaN(bl)) {
+            l.style.left = `${Math.round(bl * scale)}px`;
+            l.style.top = `${Math.round(bt * scale)}px`;
+            l.style.width = `${Math.round(bw * scale)}px`;
+            l.style.height = `${Math.round(bh * scale)}px`;
+          }
+        });
+      });
+
+      // 2. SYNCHRONOUSLY lock scroll position in 0ms tick!
       if (savedPos) {
         state.lastPdfPosition = savedPos;
-        setTimeout(() => restorePdfPosition(savedPos), 20);
+        restorePdfPosition(savedPos);
       }
-    });
+    }
+
+    // 3. Debounce background crisp canvas re-rendering (160ms)
+    if (pdfZoomDebounceTimer) clearTimeout(pdfZoomDebounceTimer);
+    pdfZoomDebounceTimer = setTimeout(() => {
+      updatePdfCanvasesResolution(scale, savedPos);
+    }, 160);
   } else if (pdfFrame) {
     pdfFrame.style.transform = `scale(${scale})`;
     pdfFrame.style.transformOrigin = 'top center';
     pdfFrame.style.width = `${100 / scale}%`;
     pdfFrame.style.height = `${100 / scale}%`;
   }
+}
+
+async function updatePdfCanvasesResolution(zoomScale, savedPos = null) {
+  if (!currentPdfDoc || isUpdatingResolution) return;
+  const container = document.getElementById('pdf-container');
+  if (!container) return;
+
+  const wrappers = container.querySelectorAll('.pdf-page-wrapper');
+  if (wrappers.length === 0) return;
+
+  isUpdatingResolution = true;
+  const dpr = window.devicePixelRatio || 1;
+
+  try {
+    const numPages = currentPdfDoc.numPages;
+    const priorityPage = (savedPos && savedPos.pageNumber) ? Math.min(savedPos.pageNumber, numPages) : 1;
+    const pageOrder = [];
+    if (priorityPage >= 1 && priorityPage <= numPages) pageOrder.push(priorityPage);
+    for (let p = 1; p <= numPages; p++) {
+      if (p !== priorityPage) pageOrder.push(p);
+    }
+
+    for (const pageNum of pageOrder) {
+      const wrapper = container.querySelector(`.pdf-page-wrapper[data-page-number="${pageNum}"]`);
+      if (!wrapper) continue;
+      const canvas = wrapper.querySelector('.pdf-canvas');
+      const annotLayer = wrapper.querySelector('.pdf-annotation-layer');
+      if (!canvas) continue;
+
+      const page = await currentPdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: zoomScale });
+
+      canvas.width = Math.floor(viewport.width * dpr);
+      canvas.height = Math.floor(viewport.height * dpr);
+      canvas.style.width = `${Math.floor(viewport.width)}px`;
+      canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      if (annotLayer) {
+        annotLayer.innerHTML = '';
+        await renderPageAnnotations(page, currentPdfDoc, viewport, annotLayer);
+      }
+    }
+  } catch (err) {
+    console.warn('Error updating canvas resolution after zoom:', err);
+  } finally {
+    isUpdatingResolution = false;
+    if (savedPos) restorePdfPosition(savedPos);
+  }
+}
+
+// Ctrl + MouseWheel smooth instant zoom on PDF container
+const pdfContainerElem = document.getElementById('pdf-container');
+if (pdfContainerElem) {
+  pdfContainerElem.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 10 : -10;
+      const newZoom = Math.min(300, Math.max(40, state.zoomLevel + delta));
+      if (newZoom !== state.zoomLevel) {
+        state.zoomLevel = newZoom;
+        applyPdfZoom();
+      }
+    }
+  }, { passive: false });
 }
 
 btnRefreshPdf.addEventListener('click', () => {
@@ -4275,11 +4638,15 @@ function toggleSidebar(forceState) {
       sb.classList.add('collapsed');
       if (sbResizer) sbResizer.style.display = 'none';
       if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
+      if (btnTabSoloPdf) btnTabSoloPdf.classList.remove('hidden');
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
     } else {
       sb.classList.remove('collapsed');
       if (sbResizer) sbResizer.style.display = 'block';
       if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
+      if (!document.querySelector('.workspace')?.classList.contains('workspace-pdf-only')) {
+        if (btnTabSoloPdf) btnTabSoloPdf.classList.add('hidden');
+      }
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
     }
   }
