@@ -535,6 +535,59 @@ body {
   display: none !important;
 }
 
+/* Floating Solo PDF Tab (appears when sidebar is collapsed) */
+.expand-solo-pdf-tab {
+  position: absolute;
+  left: 0;
+  top: 86px;
+  z-index: 100;
+  background: linear-gradient(180deg, #182436 0%, #111a28 100%);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-left: none;
+  color: #38bdf8;
+  border-radius: 0 6px 6px 0;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 2px 3px 10px rgba(0, 0, 0, 0.45);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.expand-solo-pdf-tab:hover {
+  background: linear-gradient(180deg, #1f3350 0%, #16243a 100%);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.7);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+  transform: translateX(2px);
+}
+
+.expand-solo-pdf-tab.active-mode {
+  background: linear-gradient(180deg, #1b382b 0%, #11261d 100%);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+
+.expand-solo-pdf-tab.active-mode:hover {
+  background: linear-gradient(180deg, #224c3a 0%, #163628 100%);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.8);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+}
+
+.expand-solo-pdf-tab.hidden {
+  display: none !important;
+}
+
+#btn-fullscreen-pdf.active {
+  background: rgba(16, 185, 129, 0.25) !important;
+  border-color: rgba(16, 185, 129, 0.6) !important;
+  color: #34d399 !important;
+}
+
 
 
 .expand-preview-tab {
