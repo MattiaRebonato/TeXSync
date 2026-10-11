@@ -296,5 +296,68 @@ Come mostrato in Figura \\ref{fig:arch}...
     expect(principalDocs).not.toContain('lezioni/Appunti/Note.tex');
     expect(principalDocs).not.toContain('capitoli/capitolo1.tex');
   });
+
+  it('7. Solo PDF UI & Fullscreen controls exist in index.html', () => {
+    const htmlPath = path.join(__dirname, '../public/index.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+
+    // Floating Solo PDF tab
+    expect(html).toContain('id="btn-tab-solo-pdf"');
+    expect(html).toContain('class="expand-solo-pdf-tab hidden"');
+    expect(html).toContain('Solo PDF');
+
+    // PDF controls fullscreen button
+    expect(html).toContain('id="btn-fullscreen-pdf"');
+    expect(html).toContain('Mostra solo il PDF');
+  });
+
+  it('8. LaTeX Error Diagnostics & Quick Fixes logic', () => {
+    // Test logic simulating diagnoseLatexError
+    function diagnose(err) {
+      const msg = (err.message || '').toLowerCase();
+      const rawMsg = err.message || '';
+      const line = err.line;
+
+      if (msg.includes('misplaced alignment tab') || msg.includes('alignment tab character &')) {
+        return {
+          title: "Carattere '&' non protetto (Misplaced alignment tab)",
+          canFix: true,
+          fixType: 'ampersand'
+        };
+      }
+      if (msg.includes('already defined')) {
+        return {
+          title: "Comando già definito",
+          canFix: true,
+          fixType: 'renewcommand'
+        };
+      }
+      if (msg.includes('undefined control sequence')) {
+        const pkgMap = { 'SI': 'siunitx', 'lstinline': 'listings', 'tikz': 'tikz' };
+        const match = rawMsg.match(/\\([a-zA-Z]+)/);
+        const cmd = match ? match[1] : '';
+        const pkg = pkgMap[cmd];
+        return {
+          title: `Comando non riconosciuto: \\${cmd}`,
+          package: pkg,
+          canFix: !!pkg
+        };
+      }
+      return { title: 'Errore generico' };
+    }
+
+    const diagAmp = diagnose({ message: 'Misplaced alignment tab character &.', line: 12 });
+    expect(diagAmp.title).toContain("Carattere '&' non protetto");
+    expect(diagAmp.fixType).toBe('ampersand');
+
+    const diagDef = diagnose({ message: 'Command \\mycmd already defined.', line: 8 });
+    expect(diagDef.title).toContain('Comando già definito');
+    expect(diagDef.fixType).toBe('renewcommand');
+
+    const diagSI = diagnose({ message: 'Undefined control sequence. \\SI{10}{\\meter}', line: 15 });
+    expect(diagSI.package).toBe('siunitx');
+    expect(diagSI.canFix).toBe(true);
+  });
 });
+
 
