@@ -55,4 +55,36 @@ Test Subfolder Document
     compiler.cleanAuxFiles(testDir);
     expect(fs.existsSync(path.join(testDir, 'build'))).toBe(false);
   });
+
+  it('findRootDocument ignores files inside /Appunti and chooses main document', () => {
+    const appuntiDir = path.join(testDir, 'Appunti');
+    fs.mkdirSync(appuntiDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(appuntiDir, 'lezione_1.tex'),
+      '\\documentclass{article}\n\\begin{document}Note 1\\end{document}',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(appuntiDir, 'lezione_2.tex'),
+      '\\documentclass{article}\n\\begin{document}Note 2\\end{document}',
+      'utf8'
+    );
+
+    // With main.tex present in root
+    const rootDoc = compiler.findRootDocument(testDir);
+    expect(rootDoc).toBe('main.tex');
+
+    // Even if preferredFile is inside /Appunti, it should be ignored and fallback to principal
+    const preferredAppunti = compiler.findRootDocument(testDir, 'Appunti/lezione_1.tex');
+    expect(preferredAppunti).toBe('main.tex');
+  });
+
+  it('findRootDocument correctly prioritizes root documents with documentclass over subfolders', () => {
+    const sectionsDir = path.join(testDir, 'sections');
+    fs.mkdirSync(sectionsDir, { recursive: true });
+    fs.writeFileSync(path.join(sectionsDir, 'intro.tex'), 'Introduction section without docclass', 'utf8');
+
+    const rootDoc = compiler.findRootDocument(testDir);
+    expect(rootDoc).toBe('main.tex');
+  });
 });

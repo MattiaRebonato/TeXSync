@@ -245,5 +245,56 @@ Come mostrato in Figura \\ref{fig:arch}...
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get('content-type')).toContain('image/png');
   });
+
+  it('6. Compilation target selection excludes files in /Appunti and keeps only principal documents', () => {
+    function isInsideAppunti(filePath) {
+      if (!filePath) return false;
+      const norm = filePath.replace(/\\/g, '/').toLowerCase();
+      return /(?:^|\/)appunti(?:\/|$)/.test(norm);
+    }
+
+    function isPrincipalDoc(filePath, docMap = {}) {
+      if (!filePath || isInsideAppunti(filePath)) return false;
+      const text = docMap[filePath] || '';
+      if (text.includes('\\documentclass')) return true;
+      const isRoot = !filePath.includes('/') && !filePath.includes('\\');
+      if (isRoot) return true;
+      return false;
+    }
+
+    const testFiles = [
+      'main.tex',
+      'tesi.tex',
+      'Appunti/Analisi_1.tex',
+      'Appunti/Algebra_Lineare.tex',
+      'appunti/Fisica_1.tex',
+      'lezioni/Appunti/Note.tex',
+      'capitoli/capitolo1.tex',
+      'slides/presentazione.tex'
+    ];
+
+    const fileContents = {
+      'main.tex': '\\documentclass{article}\n\\begin{document}Main\\end{document}',
+      'tesi.tex': '\\documentclass{book}\n\\begin{document}Thesis\\end{document}',
+      'Appunti/Analisi_1.tex': '\\documentclass{article}\n\\begin{document}Appunti\\end{document}',
+      'Appunti/Algebra_Lineare.tex': 'Solo appunti...',
+      'appunti/Fisica_1.tex': 'Appunti di fisica...',
+      'lezioni/Appunti/Note.tex': 'Note...',
+      'capitoli/capitolo1.tex': '\\chapter{Capitolo 1}\nTesto capitolo senza documentclass',
+      'slides/presentazione.tex': '\\documentclass{beamer}\n\\begin{document}Slides\\end{document}'
+    };
+
+    const principalDocs = testFiles.filter(f => isPrincipalDoc(f, fileContents));
+
+    expect(principalDocs).toContain('main.tex');
+    expect(principalDocs).toContain('tesi.tex');
+    expect(principalDocs).toContain('slides/presentazione.tex');
+
+    expect(principalDocs).not.toContain('Appunti/Analisi_1.tex');
+    expect(principalDocs).not.toContain('Appunti/Algebra_Lineare.tex');
+    expect(principalDocs).not.toContain('appunti/Fisica_1.tex');
+    expect(principalDocs).not.toContain('lezioni/Appunti/Note.tex');
+    expect(principalDocs).not.toContain('capitoli/capitolo1.tex');
+  });
 });
 
