@@ -1142,9 +1142,41 @@ function ensureFolderExists(root, dirPath) {
   }
 }
 
+// Helper: Determina se un file si trova dentro la cartella /Appunti (case-insensitive)
+function isInsideAppunti(filePath) {
+  if (!filePath) return false;
+  const norm = filePath.replace(/\\/g, '/').toLowerCase();
+  return /(?:^|\/)appunti(?:\/|$)/.test(norm);
+}
+
+// Helper: Determina se un file .tex è un documento principale (esclude /Appunti e include root o con \documentclass)
+function isPrincipalDoc(filePath) {
+  if (!filePath || isInsideAppunti(filePath)) return false;
+
+  // File contenente \documentclass
+  try {
+    const text = state.doc?.getText ? state.doc.getText(`file:${filePath}`).toString() : '';
+    if (text.includes('\\documentclass')) {
+      return true;
+    }
+  } catch {}
+
+  // File nella radice del progetto (.tex a livello root)
+  const isRoot = !filePath.includes('/') && !filePath.includes('\\');
+  if (isRoot) {
+    return true;
+  }
+
+  return false;
+}
+
 // ================= Main Document & Compiler Settings =================
 function setMainDocument(filePath) {
   if (!filePath) return;
+  if (isInsideAppunti(filePath)) {
+    showToast('I documenti dentro /Appunti non possono essere impostati come documento principale.', 'warn');
+    return;
+  }
   state.mainFile = filePath;
   state.settingsMap.set('mainFile', filePath);
   updateMainDocUI();
@@ -1162,22 +1194,39 @@ function updateMainDocUI() {
 }
 
 function populateMainDocSelects() {
-  const texFiles = Array.from(state.filesMap.keys())
+  const allTexFiles = Array.from(state.filesMap.keys())
     .filter((k) => k.endsWith('.tex') && !k.endsWith('/.gitkeep'))
     .sort();
 
-  if (!state.mainFile || !texFiles.includes(state.mainFile)) {
+  // Escludi tutti i file dentro /Appunti e mantieni solo i documenti principali
+  let compileFiles = allTexFiles.filter((f) => isPrincipalDoc(f));
+
+  // Fallback se nessun file principale specifico: prendi file .tex non in /Appunti
+  if (compileFiles.length === 0) {
+    compileFiles = allTexFiles.filter((f) => !isInsideAppunti(f));
+  }
+  // Fallback se tutti i file sono in /Appunti o non ci sono file .tex
+  if (compileFiles.length === 0) {
+    compileFiles = ['main.tex'];
+  }
+
+  // Verifica che il mainFile attuale sia valido e non sia dentro /Appunti
+  if (!state.mainFile || !compileFiles.includes(state.mainFile) || isInsideAppunti(state.mainFile)) {
     const saved = state.settingsMap.get('mainFile');
-    if (saved && texFiles.includes(saved)) {
+    if (saved && compileFiles.includes(saved) && !isInsideAppunti(saved)) {
       state.mainFile = saved;
     } else {
-      let candidate = texFiles.find((f) => {
-        const text = state.doc.getText(`file:${f}`).toString();
-        return text.includes('\\documentclass');
+      let candidate = compileFiles.find((f) => {
+        try {
+          const text = state.doc.getText(`file:${f}`).toString();
+          return text.includes('\\documentclass');
+        } catch {
+          return false;
+        }
       });
-      if (!candidate && texFiles.includes('main.tex')) candidate = 'main.tex';
-      state.mainFile = candidate || texFiles[0] || 'main.tex';
-      if (texFiles.length > 0) {
+      if (!candidate && compileFiles.includes('main.tex')) candidate = 'main.tex';
+      state.mainFile = candidate || compileFiles[0] || 'main.tex';
+      if (compileFiles.length > 0) {
         state.settingsMap.set('mainFile', state.mainFile);
       }
     }
@@ -1187,14 +1236,7 @@ function populateMainDocSelects() {
     if (!selectElem) return;
     const current = state.mainFile;
     selectElem.innerHTML = '';
-    if (texFiles.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = 'main.tex';
-      opt.textContent = 'main.tex (default)';
-      selectElem.appendChild(opt);
-      return;
-    }
-    for (const f of texFiles) {
+    for (const f of compileFiles) {
       const opt = document.createElement('option');
       opt.value = f;
       opt.textContent = f;
@@ -1465,7 +1507,7 @@ function renderFileTree() {
             ${isMain ? '<span class="main-doc-badge" title="Documento principale di compilazione">⭐ MAIN</span>' : ''}
           </div>
           <div class="tree-row-actions">
-            ${isTex && !isMain ? `<button class="tree-action-btn set-main" title="Imposta come documento principale">⭐</button>` : ''}
+            ${isTex && !isMain && !isInsideAppunti(item.path) ? `<button class="tree-action-btn set-main" title="Imposta come documento principale">⭐</button>` : ''}
             <button class="tree-action-btn rename-btn" title="Rinomina file">✏️</button>
             <button class="tree-action-btn danger" title="Elimina file">✕</button>
           </div>
@@ -4233,15 +4275,11 @@ function toggleSidebar(forceState) {
       sb.classList.add('collapsed');
       if (sbResizer) sbResizer.style.display = 'none';
       if (btnExpandSidebar) btnExpandSidebar.classList.remove('hidden');
-      if (btnTabSoloPdf) btnTabSoloPdf.classList.remove('hidden');
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.remove('active-toggle');
     } else {
       sb.classList.remove('collapsed');
       if (sbResizer) sbResizer.style.display = 'block';
       if (btnExpandSidebar) btnExpandSidebar.classList.add('hidden');
-      if (!document.querySelector('.workspace')?.classList.contains('workspace-pdf-only')) {
-        if (btnTabSoloPdf) btnTabSoloPdf.classList.add('hidden');
-      }
       if (btnSidebarToggleTool) btnSidebarToggleTool.classList.add('active-toggle');
     }
   }

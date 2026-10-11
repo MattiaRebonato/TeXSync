@@ -103,11 +103,7 @@
         <span>File</span>
       </button>
 
-      <!-- Floating Solo PDF Tab (Visible when sidebar is collapsed, allows closing the editor too) -->
-      <button class="expand-solo-pdf-tab hidden" id="btn-tab-solo-pdf" title="Chiudi anche l'Editor e mostra solo il PDF (Ctrl+Alt+P)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-        <span>Solo PDF</span>
-      </button>
+
 
       <!-- Left Sidebar: File Tree -->
       <aside class="sidebar" id="sidebar">
@@ -191,11 +187,7 @@
               <span>Formatta</span>
             </button>
 
-            <!-- Only PDF Mode Button -->
-            <button class="btn-editor-action" id="btn-editor-only-pdf" title="Nascondi Editor e mostra solo il PDF (Ctrl+Alt+P)">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-              <span>Solo PDF</span>
-            </button>
+
           </div>
         </div>
 
@@ -285,21 +277,13 @@
             </button>
           </div>
 
-          <div class="pdf-dest-badge" id="pdf-dest-badge" title="Cartella di destinazione del PDF compilato">
-            <span class="pdf-dest-icon">📁</span>
-            <span class="pdf-dest-path" id="pdf-dest-path">PDF nella cartella del file</span>
-          </div>
-
           <div class="pdf-controls" id="pdf-controls">
-            <button class="control-btn" id="btn-zoom-out" title="Riduci">-</button>
+            <button class="control-btn" id="btn-zoom-out" title="Riduci zoom">-</button>
             <span class="zoom-level" id="zoom-label">100%</span>
-            <button class="control-btn" id="btn-zoom-in" title="Ingrandisci">+</button>
+            <button class="control-btn" id="btn-zoom-in" title="Ingrandisci zoom">+</button>
             <button class="control-btn" id="btn-refresh-pdf" title="Ricarica PDF">⟳</button>
             <button class="control-btn" id="btn-open-pdf-tab" title="Apri PDF in un'altra scheda">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-            </button>
-            <button class="control-btn" id="btn-fullscreen-pdf" title="Mostra solo il PDF (Schermo intero / Nascondi editor)">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
             </button>
             <button class="control-btn" id="btn-collapse-preview" title="Comprimi pannello destro (PDF / Log)">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>

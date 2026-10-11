@@ -78,7 +78,7 @@ Se l'amico non vuole installare nulla e vuole solo cliccare su un link dal brows
 - **Visualizzatore PDF Integrato**: il PDF si aggiorna automaticamente ad ogni compilazione con controlli Zoom (`+`, `-`, `100%`) e pulsante di download immediato.
 - **Navigatore Errori & Gutter Markers**: se c'è un errore LaTeX nel codice, la Web UI mostra il numero di errori in rosso e sottolinea la riga esatta in Monaco. Cliccando sull'errore vieni teletrasportato alla riga incriminata!
 - **Toolbar Formattazione Rapida**: pulsanti per inserire formule inline `$x$`, equazioni numerate `\begin{equation}`, frazioni `\frac{a}{b}`, elenchi puntati `\itemize`, citazioni `\cite` e sezioni.
-- **Libreria Snippet LaTeX (`F2` o `Ctrl + Alt + S`)**: catalogo interattivo completo con oltre 50 frammenti scientifici pronti all'uso (matrici, equazioni, grafici TikZ, tabelle `booktabs`, teoremi, pseudocodice algoritmi, slide Beamer, BibTeX e pacchetti richiesti), con ricerca istantanea, anteprima con placeholder evidenziati, pulsante di inserimento diretto in Monaco Editor, copia negli appunti e salvataggio tra i preferiti ⭐.
+- **Completamento Automatico LaTeX**: digita `\sec`, `\eq`, `\fig`, `\cite` e premi `Tab` per espandere i template LaTeX preconfigurati.
 - **Drag & Drop Upload**: trascina immagini (`.png`, `.jpg`, `.pdf`) direttamente sulla barra dei file per renderle disponibili e sincronizzate sul disco di entrambi.
 - **Download Progetto ZIP**: esporta l'intero archivio del progetto con un clic grazie al generatore ZIP istantaneo.
 - **Contatore Parole e Caratteri**: visualizzazione in tempo reale nella barra di stato inferiore.

@@ -30,7 +30,9 @@ export class LaTeXCompiler {
   }
 
   findRootDocument(projectDir, preferredFile = null) {
-    if (preferredFile && fs.existsSync(path.join(projectDir, preferredFile))) {
+    const isInsideAppunti = (rel) => /(?:^|[/\\])appunti(?:[/\\]|$)/i.test(rel);
+
+    if (preferredFile && !isInsideAppunti(preferredFile) && fs.existsSync(path.join(projectDir, preferredFile))) {
       return preferredFile;
     }
 
@@ -51,8 +53,11 @@ export class LaTeXCompiler {
       };
 
       const texFiles = walk(projectDir);
-      // Prioritize files containing \documentclass
-      for (const rel of texFiles) {
+      const nonAppuntiFiles = texFiles.filter((rel) => !isInsideAppunti(rel));
+      const pool = nonAppuntiFiles.length > 0 ? nonAppuntiFiles : texFiles;
+
+      // Prioritize files containing \documentclass outside /Appunti
+      for (const rel of pool) {
         try {
           const content = fs.readFileSync(path.join(projectDir, rel), 'utf8');
           if (content.includes('\\documentclass')) {
@@ -61,9 +66,9 @@ export class LaTeXCompiler {
         } catch {}
       }
 
-      // Fallback to main.tex or first .tex file
-      if (texFiles.includes('main.tex')) return 'main.tex';
-      return texFiles[0] || 'main.tex';
+      // Fallback to main.tex or first .tex file in pool
+      if (pool.includes('main.tex')) return 'main.tex';
+      return pool[0] || 'main.tex';
     } catch {
       return 'main.tex';
     }
