@@ -3400,7 +3400,6 @@ async function updatePdfCanvasesResolution(zoomScale, savedPos = null) {
 }
 
 // Ctrl + MouseWheel smooth instant zoom on PDF container
-const pdfContainerElem = document.getElementById('pdf-container');
 if (pdfContainerElem) {
   pdfContainerElem.addEventListener('wheel', (e) => {
     if (e.ctrlKey || e.metaKey) {
