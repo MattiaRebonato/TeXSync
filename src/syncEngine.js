@@ -13,7 +13,7 @@ import { setupConnection, handleMessage } from './protocol.js';
 const dmp = new DiffMatchPatch();
 
 function toPosix(p) {
-  return p.split(path.sep).join('/');
+  return (p || '').replace(/\\/g, '/');
 }
 
 function sha256(data) {
@@ -180,7 +180,20 @@ export class SyncEngine {
         if (this.isIgnored(relPath)) continue;
 
         if (entry.isDirectory()) {
-          walk(fullPath);
+          try {
+            const subEntries = fs.readdirSync(fullPath);
+            if (subEntries.length === 0) {
+              const keepPath = `${relPath}/.gitkeep`;
+              const fullKeep = path.join(fullPath, '.gitkeep');
+              fs.writeFileSync(fullKeep, '', 'utf8');
+              this.initialLocalFiles.add(keepPath);
+              this.handleLocalFileWrite(keepPath, false);
+            } else {
+              walk(fullPath);
+            }
+          } catch {
+            walk(fullPath);
+          }
         } else if (entry.isFile()) {
           this.initialLocalFiles.add(relPath);
           this.handleLocalFileWrite(relPath, false);
@@ -198,8 +211,8 @@ export class SyncEngine {
         if (item.type === 'text') {
           const yText = this.doc.getText(`file:${relPath}`);
           const content = yText.toString();
-          if (content) {
-            this.writeTextToDisk(relPath, content);
+          if (content || relPath.endsWith('/.gitkeep') || relPath.endsWith('.gitkeep')) {
+            this.writeTextToDisk(relPath, content || '');
           }
         } else if (item.type === 'binary' && item.data) {
           this.handleRemoteBinaryWrite(relPath, item);
@@ -235,9 +248,36 @@ export class SyncEngine {
         const rel = toPosix(path.relative(this.projectDir, filePath));
         if (!this.isIgnored(rel)) this.handleLocalFileDelete(rel);
       })
+      .on('addDir', (dirPath) => {
+        const rel = toPosix(path.relative(this.projectDir, dirPath));
+        if (this.isIgnored(rel) || !rel) return;
+        try {
+          const files = fs.readdirSync(dirPath);
+          if (files.length === 0) {
+            const keepPath = `${rel}/.gitkeep`;
+            const fullKeep = path.join(dirPath, '.gitkeep');
+            fs.writeFileSync(fullKeep, '', 'utf8');
+            this.handleLocalFileWrite(keepPath, false);
+          }
+        } catch {}
+      })
+      .on('unlinkDir', (dirPath) => {
+        const rel = toPosix(path.relative(this.projectDir, dirPath));
+        if (this.isIgnored(rel) || !rel) return;
+        this.handleLocalFolderDelete(rel);
+      })
       .on('error', (err) => {
         console.error('[SyncEngine] Watcher error:', err.message);
       });
+  }
+
+  handleLocalFolderDelete(relativeDirPath) {
+    const folderPrefix = relativeDirPath.endsWith('/') ? relativeDirPath : relativeDirPath + '/';
+    for (const key of Array.from(this.filesMap.keys())) {
+      if (key.startsWith(folderPrefix) || key === relativeDirPath) {
+        this.handleLocalFileDelete(key);
+      }
+    }
   }
 
   /**

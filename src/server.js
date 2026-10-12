@@ -334,7 +334,7 @@ export function createServer(options = {}) {
     const { filename, base64, isText, content } = req.body;
     if (!filename) return res.status(400).json({ error: 'Filename is required' });
 
-    const cleanPath = filename.replace(/^\/+/, '');
+    const cleanPath = filename.replace(/\\/g, '/').replace(/^\/+/, '');
     const filesMap = room.doc.getMap('files');
 
     const cleanBase64 = (base64 || '').includes(',') ? (base64 || '').split(',').pop() : (base64 || '');

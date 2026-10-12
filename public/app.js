@@ -77,8 +77,10 @@ const btnCollapseAllFolders = document.getElementById('btn-collapse-all-folders'
 const btnNewFile = document.getElementById('btn-new-file');
 const btnNewFolder = document.getElementById('btn-new-folder');
 const btnUploadFile = document.getElementById('btn-upload-file');
+const btnUploadFolder = document.getElementById('btn-upload-folder');
 const btnDownloadZip = document.getElementById('btn-download-zip');
 const hiddenFileInput = document.getElementById('hidden-file-input');
+const hiddenFolderInput = document.getElementById('hidden-folder-input');
 const currentOpenFile = document.getElementById('current-open-file');
 const sbCursor = document.getElementById('sb-cursor');
 const sbWordcount = document.getElementById('sb-wordcount');
@@ -1086,10 +1088,16 @@ function renderRemoteCursors() {
 function buildFileHierarchy(filesMap) {
   const root = { name: '', path: '', isDirectory: true, children: new Map() };
 
-  for (const [filePath, meta] of filesMap.entries()) {
-    if (filePath.endsWith('/.gitkeep')) {
-      const dirPath = filePath.replace(/\/\.gitkeep$/, '');
-      ensureFolderExists(root, dirPath);
+  for (const [rawKey, meta] of filesMap.entries()) {
+    if (!rawKey) continue;
+    const filePath = String(rawKey).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!filePath) continue;
+
+    if (filePath.endsWith('/.gitkeep') || filePath === '.gitkeep') {
+      const dirPath = filePath.endsWith('/.gitkeep') ? filePath.replace(/\/\.gitkeep$/, '') : '';
+      if (dirPath) {
+        ensureFolderExists(root, dirPath);
+      }
       continue;
     }
 
@@ -1098,6 +1106,7 @@ function buildFileHierarchy(filesMap) {
 
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
+      if (!part) continue;
       const isFile = i === parts.length - 1;
       const subPath = parts.slice(0, i + 1).join('/');
 
@@ -1125,10 +1134,13 @@ function buildFileHierarchy(filesMap) {
 }
 
 function ensureFolderExists(root, dirPath) {
-  const parts = dirPath.split('/');
+  const norm = (dirPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!norm) return;
+  const parts = norm.split('/');
   let current = root;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
+    if (!part) continue;
     const subPath = parts.slice(0, i + 1).join('/');
     if (!current.children.has(part)) {
       current.children.set(part, {
@@ -1435,10 +1447,16 @@ function renderFileTree() {
 
         row.querySelector('.tree-action-btn:not(.danger):not(.rename-btn)').addEventListener('click', (e) => {
           e.stopPropagation();
-          const fileName = prompt(`Nuovo file in "${item.name}/" (es. intro.tex):`, 'nuovo_file.tex');
-          if (fileName) {
-            const clean = `${item.path}/${fileName.trim().replace(/^\/+/, '')}`;
-            createFile(clean);
+          const inputName = prompt(`Nuovo file o sottocartella in "${item.name}/" (es. capitolo.tex oppure sottocartella/):`, 'nuovo_file.tex');
+          if (inputName) {
+            const raw = inputName.trim();
+            if (raw.endsWith('/')) {
+              createFolder(`${item.path}/${raw}`);
+            } else {
+              const clean = `${item.path}/${raw.replace(/^\/+/, '')}`;
+              state.expandedFolders.add(item.path);
+              createFile(clean);
+            }
           }
         });
 
@@ -1460,9 +1478,9 @@ function renderFileTree() {
           }
         });
 
-        // Drag & Drop onto Folder
+        // Drag & Drop onto Folder (Internal file move OR external file/folder drop)
         row.addEventListener('dragover', (e) => {
-          if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
+          if (e.dataTransfer && (e.dataTransfer.types.includes('application/x-texsync-file') || e.dataTransfer.types.includes('Files'))) {
             e.preventDefault();
             e.stopPropagation();
             e.dataTransfer.dropEffect = 'move';
@@ -1472,13 +1490,36 @@ function renderFileTree() {
         row.addEventListener('dragleave', (e) => {
           row.classList.remove('drag-over');
         });
-        row.addEventListener('drop', (e) => {
+        row.addEventListener('drop', async (e) => {
+          row.classList.remove('drag-over');
           const src = e.dataTransfer.getData('application/x-texsync-file');
           if (src) {
             e.preventDefault();
             e.stopPropagation();
-            row.classList.remove('drag-over');
             moveFileToFolder(src, item.path);
+          } else if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            for (const it of e.dataTransfer.items) {
+              const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+              if (entry) {
+                await traverseFileTree(entry, item.path);
+              } else {
+                const file = it.getAsFile ? it.getAsFile() : null;
+                if (file) await uploadProjectFile(`${item.path}/${file.name}`, file);
+              }
+            }
+            state.expandedFolders.add(item.path);
+            renderFileTree();
+          } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            for (const file of e.dataTransfer.files) {
+              const rel = file.webkitRelativePath || file.name;
+              await uploadProjectFile(`${item.path}/${rel}`, file);
+            }
+            state.expandedFolders.add(item.path);
+            renderFileTree();
           }
         });
 
@@ -1568,10 +1609,10 @@ function renderFileTree() {
   renderNode(hierarchy, fileTree);
 }
 
-// Enable dropping files to the root of fileTree
+// Enable dropping files and folders to the root of fileTree
 if (fileTree) {
   fileTree.addEventListener('dragover', (e) => {
-    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
+    if (e.dataTransfer && (e.dataTransfer.types.includes('application/x-texsync-file') || e.dataTransfer.types.includes('Files'))) {
       e.preventDefault();
       fileTree.classList.add('drag-over-root');
     }
@@ -1581,36 +1622,154 @@ if (fileTree) {
       fileTree.classList.remove('drag-over-root');
     }
   });
-  fileTree.addEventListener('drop', (e) => {
-    if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) {
-      fileTree.classList.remove('drag-over-root');
-      const src = e.dataTransfer.getData('application/x-texsync-file');
-      if (src && !e.target.closest('.tree-node.is-dir')) {
-        e.preventDefault();
-        e.stopPropagation();
-        moveFileToFolder(src, '');
+  fileTree.addEventListener('drop', async (e) => {
+    fileTree.classList.remove('drag-over-root');
+    if (e.target.closest('.tree-node.is-dir')) return;
+
+    const src = e.dataTransfer.getData('application/x-texsync-file');
+    if (src) {
+      e.preventDefault();
+      e.stopPropagation();
+      moveFileToFolder(src, '');
+    } else if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const it of e.dataTransfer.items) {
+        const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+        if (entry) {
+          await traverseFileTree(entry, '');
+        } else {
+          const file = it.getAsFile ? it.getAsFile() : null;
+          if (file) await uploadProjectFile(file.name, file);
+        }
       }
+      renderFileTree();
+    } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      for (const file of e.dataTransfer.files) {
+        const rel = file.webkitRelativePath || file.name;
+        await uploadProjectFile(rel, file);
+      }
+      renderFileTree();
     }
   });
 }
 
+async function uploadProjectFile(filePath, fileObj) {
+  const normPath = (filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normPath) return;
+
+  const ext = normPath.slice(normPath.lastIndexOf('.')).toLowerCase();
+  const textExtensions = ['.tex', '.bib', '.sty', '.cls', '.dtx', '.ins', '.txt', '.md', '.markdown', '.csv', '.tsv', '.tikz', '.pgf', '.asy', '.yaml', '.yml', '.json'];
+  const isText = textExtensions.includes(ext);
+
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const payload = {
+        filename: normPath,
+        isText
+      };
+      if (isText) {
+        payload.content = ev.target.result;
+      } else {
+        payload.base64 = (ev.target.result || '').split(',')[1] || '';
+      }
+
+      try {
+        await fetch(`/api/upload/${encodeURIComponent(state.roomName)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        console.warn(`[Upload] Errore caricamento ${normPath}:`, err);
+      }
+      resolve();
+    };
+
+    if (isText) {
+      reader.readAsText(fileObj);
+    } else {
+      reader.readAsDataURL(fileObj);
+    }
+  });
+}
+
+async function traverseFileTree(entry, pathPrefix = '') {
+  if (entry.isFile) {
+    return new Promise((resolve) => {
+      entry.file(async (file) => {
+        const fullPath = pathPrefix ? `${pathPrefix}/${file.name}` : file.name;
+        await uploadProjectFile(fullPath, file);
+        resolve();
+      });
+    });
+  } else if (entry.isDirectory) {
+    const dirReader = entry.createReader();
+    const currentPath = pathPrefix ? `${pathPrefix}/${entry.name}` : entry.name;
+    state.expandedFolders.add(currentPath);
+
+    return new Promise((resolve) => {
+      const readAllEntries = () => {
+        dirReader.readEntries(async (entries) => {
+          if (!entries || entries.length === 0) {
+            createFolder(currentPath);
+            resolve();
+          } else {
+            for (const item of entries) {
+              await traverseFileTree(item, currentPath);
+            }
+            readAllEntries();
+          }
+        });
+      };
+      readAllEntries();
+    });
+  }
+}
+
 function createFile(filePath) {
-  if (!state.filesMap.has(filePath)) {
+  const normPath = (filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normPath) return;
+
+  if (!state.filesMap.has(normPath)) {
     state.doc.transact(() => {
-      state.filesMap.set(filePath, {
-        path: filePath,
+      state.filesMap.set(normPath, {
+        path: normPath,
         type: 'text',
         size: 0,
         updated: Date.now()
       });
-      const yText = state.doc.getText(`file:${filePath}`);
-      if (filePath.endsWith('.tex')) {
-        const base = filePath.split('/').pop().replace(/\.tex$/, '');
-        yText.insert(0, `% ${filePath}\n\\section{${base}}\n\n`);
+      const yText = state.doc.getText(`file:${normPath}`);
+      if (normPath.endsWith('.tex')) {
+        const base = normPath.split('/').pop().replace(/\.tex$/, '');
+        yText.insert(0, `% ${normPath}\n\\section{${base}}\n\n`);
       }
     }, 'web-ui');
-    selectFile(filePath);
+
+    if (!normPath.endsWith('/.gitkeep')) {
+      const parts = normPath.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        state.expandedFolders.add(parts.slice(0, i).join('/'));
+      }
+      selectFile(normPath);
+    }
   }
+}
+
+function createFolder(folderPath) {
+  const clean = (folderPath || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!clean) return;
+  state.expandedFolders.add(clean);
+  const parts = clean.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    state.expandedFolders.add(parts.slice(0, i).join('/'));
+  }
+  const keepFile = `${clean}/.gitkeep`;
+  createFile(keepFile);
+  renderFileTree();
 }
 
 function isImageFile(filePath) {
@@ -3654,52 +3813,50 @@ if (btnNewFolder) {
   btnNewFolder.addEventListener('click', () => {
     const folderName = prompt('Nome della nuova cartella (es. sections, chapters, figures):', 'sections');
     if (folderName) {
-      const clean = folderName.trim().replace(/^\/+|\/+$/g, '');
-      if (clean) {
-        state.expandedFolders.add(clean);
-        createFile(`${clean}/capitolo.tex`);
-      }
+      createFolder(folderName);
     }
   });
 }
 
 // File Management: Upload Files
-btnUploadFile.addEventListener('click', () => hiddenFileInput.click());
+if (btnUploadFile && hiddenFileInput) {
+  btnUploadFile.addEventListener('click', () => hiddenFileInput.click());
 
-hiddenFileInput.addEventListener('change', async (e) => {
-  const files = e.target.files;
-  if (!files || files.length === 0) return;
+  hiddenFileInput.addEventListener('change', async (e) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
-  for (const file of files) {
-    const reader = new FileReader();
-    const isText = file.name.endsWith('.tex') || file.name.endsWith('.bib') || file.name.endsWith('.txt');
-
-    reader.onload = async (ev) => {
-      const payload = {
-        filename: file.name,
-        isText
-      };
-      if (isText) {
-        payload.content = ev.target.result;
-      } else {
-        payload.base64 = ev.target.result.split(',')[1];
-      }
-
-      await fetch(`/api/upload/${encodeURIComponent(state.roomName)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-    };
-
-    if (isText) {
-      reader.readAsText(file);
-    } else {
-      reader.readAsDataURL(file);
+    for (const file of files) {
+      const rel = file.webkitRelativePath || file.name;
+      await uploadProjectFile(rel, file);
     }
-  }
-  hiddenFileInput.value = '';
-});
+    hiddenFileInput.value = '';
+    renderFileTree();
+    showToast(`📄 File caricati con successo.`);
+  });
+}
+
+// File Management: Upload Entire Folder
+if (btnUploadFolder && hiddenFolderInput) {
+  btnUploadFolder.addEventListener('click', () => hiddenFolderInput.click());
+
+  hiddenFolderInput.addEventListener('change', async (e) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    for (const file of files) {
+      const rel = file.webkitRelativePath || file.name;
+      const parts = rel.replace(/\\/g, '/').split('/');
+      for (let i = 1; i < parts.length; i++) {
+        state.expandedFolders.add(parts.slice(0, i).join('/'));
+      }
+      await uploadProjectFile(rel, file);
+    }
+    hiddenFolderInput.value = '';
+    renderFileTree();
+    showToast(`📁 Cartella caricata con successo!`);
+  });
+}
 
 // Download Project as ZIP with JSZip
 btnDownloadZip.addEventListener('click', async () => {
@@ -4544,19 +4701,43 @@ function setupImageDrop(element) {
     e.stopPropagation();
     element.style.outline = 'none';
   });
-  element.addEventListener('drop', (e) => {
+  element.addEventListener('drop', async (e) => {
     if (e.dataTransfer && e.dataTransfer.types.includes('application/x-texsync-file')) return;
     e.preventDefault();
     e.stopPropagation();
     element.style.outline = 'none';
-    const files = e.dataTransfer?.files;
-    if (files && files.length > 0) {
-      for (const file of files) {
-        if ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(file.name || '')) {
-          handlePastedImage(file);
-          break;
+
+    // If an image is dropped onto the Monaco editor, insert LaTeX figure snippet
+    if (element.id === 'monaco-container') {
+      const files = e.dataTransfer?.files;
+      if (files && files.length > 0) {
+        for (const file of files) {
+          if ((file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|gif|svg|webp|bmp)$/i.test(file.name || '')) {
+            handlePastedImage(file);
+            return;
+          }
         }
       }
+    }
+
+    // Generic file / folder drop
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      for (const it of e.dataTransfer.items) {
+        const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+        if (entry) {
+          await traverseFileTree(entry, '');
+        } else {
+          const file = it.getAsFile ? it.getAsFile() : null;
+          if (file) await uploadProjectFile(file.name, file);
+        }
+      }
+      renderFileTree();
+    } else if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      for (const file of e.dataTransfer.files) {
+        const rel = file.webkitRelativePath || file.name;
+        await uploadProjectFile(rel, file);
+      }
+      renderFileTree();
     }
   });
 }
