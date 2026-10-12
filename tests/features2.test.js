@@ -358,6 +358,104 @@ Come mostrato in Figura \\ref{fig:arch}...
     expect(diagSI.package).toBe('siunitx');
     expect(diagSI.canFix).toBe(true);
   });
+
+  it('9. buildFileHierarchy: correctly handles nested folders, Windows backslashes, and .gitkeep empty folders', () => {
+    function buildFileHierarchy(filesMap) {
+      const root = { name: '', path: '', isDirectory: true, children: new Map() };
+      function ensureFolderExists(r, dirPath) {
+        const norm = (dirPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        if (!norm) return;
+        const parts = norm.split('/');
+        let current = r;
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (!part) continue;
+          const subPath = parts.slice(0, i + 1).join('/');
+          if (!current.children.has(part)) {
+            current.children.set(part, { name: part, path: subPath, isDirectory: true, children: new Map() });
+          }
+          current = current.children.get(part);
+        }
+      }
+
+      for (const [rawKey, meta] of filesMap.entries()) {
+        if (!rawKey) continue;
+        const filePath = String(rawKey).replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!filePath) continue;
+
+        if (filePath.endsWith('/.gitkeep') || filePath === '.gitkeep') {
+          const dirPath = filePath.endsWith('/.gitkeep') ? filePath.replace(/\/\.gitkeep$/, '') : '';
+          if (dirPath) ensureFolderExists(root, dirPath);
+          continue;
+        }
+
+        const parts = filePath.split('/');
+        let current = root;
+
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (!part) continue;
+          const isFile = i === parts.length - 1;
+          const subPath = parts.slice(0, i + 1).join('/');
+
+          if (isFile) {
+            current.children.set(part, { name: part, path: filePath, isDirectory: false, meta });
+          } else {
+            if (!current.children.has(part)) {
+              current.children.set(part, { name: part, path: subPath, isDirectory: true, children: new Map() });
+            }
+            current = current.children.get(part);
+          }
+        }
+      }
+      return root;
+    }
+
+    const testMap = new Map();
+    // 1. Root file
+    testMap.set('main.tex', { type: 'text' });
+    // 2. Windows backslash nested folder
+    testMap.set('sections\\capitolo1.tex', { type: 'text' });
+    // 3. Deeply nested folder
+    testMap.set('chapters/intro/sub.tex', { type: 'text' });
+    // 4. Empty folder represented via .gitkeep
+    testMap.set('figures/.gitkeep', { type: 'text' });
+
+    const tree = buildFileHierarchy(testMap);
+
+    expect(tree.children.has('main.tex')).toBe(true);
+    expect(tree.children.get('main.tex').isDirectory).toBe(false);
+
+    expect(tree.children.has('sections')).toBe(true);
+    expect(tree.children.get('sections').isDirectory).toBe(true);
+    expect(tree.children.get('sections').children.has('capitolo1.tex')).toBe(true);
+
+    expect(tree.children.has('chapters')).toBe(true);
+    expect(tree.children.get('chapters').children.has('intro')).toBe(true);
+    expect(tree.children.get('chapters').children.get('intro').children.has('sub.tex')).toBe(true);
+
+    expect(tree.children.has('figures')).toBe(true);
+    expect(tree.children.get('figures').isDirectory).toBe(true);
+    // .gitkeep itself is hidden
+    expect(tree.children.get('figures').children.has('.gitkeep')).toBe(false);
+  });
+
+  it('10. Upload API normalizes Windows backslash paths with folders', async () => {
+    const uploadRes = await fetch(`http://127.0.0.1:19993/api/upload/${TEST_ROOM}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: 'sottocartella\\nota.tex',
+        isText: true,
+        content: '% Test upload in subfolder'
+      })
+    });
+    expect(uploadRes.status).toBe(200);
+
+    const writtenFile = path.join(TEST_DIR, 'sottocartella', 'nota.tex');
+    expect(fs.existsSync(writtenFile)).toBe(true);
+    expect(fs.readFileSync(writtenFile, 'utf8')).toBe('% Test upload in subfolder');
+  });
 });
 
 
