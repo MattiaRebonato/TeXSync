@@ -364,6 +364,7 @@ function initMonaco() {
       comments: {
         lineComment: '%'
       },
+      wordPattern: /(-?\d*\.\d\w*)|(\\[a-zA-Z@]+)|([a-zA-Z@]+)/,
       brackets: [
         ['{', '}'],
         ['[', ']'],
@@ -855,28 +856,56 @@ function initMonaco() {
 function registerLatexSnippets() {
   const monaco = window.monaco;
   monaco.languages.registerCompletionItemProvider('latex', {
+    triggerCharacters: ['\\', '{', '[', '(', '|', '.'],
     provideCompletionItems: (model, position) => {
+      const lineContent = model.getLineContent(position.lineNumber);
+      const textBefore = lineContent.substring(0, position.column - 1);
       const word = model.getWordUntilPosition(position);
-      const range = {
-        startLineNumber: position.lineNumber,
-        endLineNumber: position.lineNumber,
-        startColumn: word.startColumn,
-        endColumn: word.endColumn
-      };
+
+      // Check if preceded by backslash or cursor is right after a backslash
+      const wordAlreadyHasSlash = (word.word && word.word.startsWith('\\'));
+      const hasBackslashBeforeWord = (!wordAlreadyHasSlash && word.startColumn > 1 && lineContent.charAt(word.startColumn - 2) === '\\');
+      const isJustBackslash = (word.word === '' && position.column > 1 && lineContent.charAt(position.column - 2) === '\\');
+
+      // Check for \left( \left[ \left\{ \left| \left.
+      const leftDelimiterMatch = textBefore.match(/\\left([\(\[\{\|.])$/);
+
+      let startColWithSlash = word.startColumn;
+      let endColWithSlash = word.endColumn;
+
+      if (leftDelimiterMatch) {
+        startColWithSlash = position.column - leftDelimiterMatch[0].length;
+        endColWithSlash = position.column;
+      } else if (hasBackslashBeforeWord) {
+        startColWithSlash = word.startColumn - 1;
+      } else if (isJustBackslash) {
+        startColWithSlash = position.column - 1;
+      }
 
       const S = monaco.languages.CompletionItemKind.Snippet;
       const R = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
 
-      const suggestions = LATEX_SNIPPETS_CATALOG.map((s) => ({
-        label: s.label,
-        filterText: s.filterText || s.label,
-        kind: S,
-        insertText: s.insertText,
-        insertTextRules: R,
-        detail: s.package ? `LaTeX Snippet [${s.package}]` : 'LaTeX Snippet',
-        documentation: s.description || s.documentation,
-        range
-      }));
+      const suggestions = LATEX_SNIPPETS_CATALOG.map((s) => {
+        const insertStartsWithSlash = typeof s.insertText === 'string' && s.insertText.startsWith('\\');
+        const startCol = insertStartsWithSlash ? startColWithSlash : word.startColumn;
+        const endCol = (insertStartsWithSlash && leftDelimiterMatch) ? endColWithSlash : word.endColumn;
+
+        return {
+          label: s.label,
+          filterText: s.filterText || s.label,
+          kind: S,
+          insertText: s.insertText,
+          insertTextRules: R,
+          detail: s.package ? `LaTeX [${s.package}]` : (s.categoryLabel || 'LaTeX Snippet'),
+          documentation: s.description || s.documentation,
+          range: {
+            startLineNumber: position.lineNumber,
+            endLineNumber: position.lineNumber,
+            startColumn: startCol,
+            endColumn: endCol
+          }
+        };
+      });
 
       return { suggestions };
     }

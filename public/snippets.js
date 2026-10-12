@@ -309,9 +309,89 @@ export const LATEX_SNIPPETS_CATALOG = [
     category: 'math',
     categoryLabel: 'Matematica & Formule',
     package: '',
-    description: 'Parentesi adattive che scalano in altezza in base all\'equazione contenuta',
-    filterText: '\\left\\right left right parentesi grandi scalabili dinamiche',
+    description: 'Parentesi tonde scalabili in altezza in base alla formula interna',
+    filterText: '\\left( \\left\\right \\left \\right left right round tonde parentesi scalabili lr lr(',
     insertText: '\\left( ${1:espressione} \\right)$0'
+  },
+  {
+    id: 'math-leftright-square',
+    label: '\\left[ ... \\right]',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parentesi quadre scalabili in altezza',
+    filterText: '\\left[ \\left\\right \\left \\right left right square quadre parentesi scalabili lr lr[',
+    insertText: '\\left[ ${1:espressione} \\right]$0'
+  },
+  {
+    id: 'math-leftright-curly',
+    label: '\\left\\{ ... \\right\\}',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parentesi graffe scalabili per insiemi o raggruppamenti algebrici',
+    filterText: '\\left\\{ \\left{ \\left\\right \\left \\right left right curly graffe parentesi scalabili insieme lr lr{',
+    insertText: '\\left\\{ ${1:espressione} \\right\\}$0'
+  },
+  {
+    id: 'math-leftright-abs',
+    label: '\\left| ... \\right|',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Barre verticali singole scalabili (valore assoluto, modulo, determinante)',
+    filterText: '\\left| \\left\\right \\left \\right left right abs modulo valore assoluto determinante barre lr lr|',
+    insertText: '\\left| ${1:espressione} \\right|$0'
+  },
+  {
+    id: 'math-leftright-norm',
+    label: '\\left\\| ... \\right\\|',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Barre verticali doppie scalabili (norma di un vettore o matrice)',
+    filterText: '\\left\\| \\left|| \\left\\right \\left \\right left right norm norma barre doppie lr lr||',
+    insertText: '\\left\\| ${1:espressione} \\right\\|$0'
+  },
+  {
+    id: 'math-leftright-angle',
+    label: '\\left\\langle ... \\right\\rangle',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parentesi angolari / braket per prodotti scalari, valori attesi e meccanica quantistica',
+    filterText: '\\left\\langle \\langle \\rangle left right angle braket prodotto scalare valore atteso med',
+    insertText: '\\left\\langle ${1:espressione} \\right\\rangle$0'
+  },
+  {
+    id: 'math-leftright-eval',
+    label: '\\left. ... \\right| (valutazione)',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Barra verticale destra per la valutazione di integrali definiti o derivate tra estremi',
+    filterText: '\\left. \\right| left right eval valutazione estremi integrale barra verticale',
+    insertText: '\\left. ${1:F(x)} \\right|_{${2:a}}^{${3:b}}$0'
+  },
+  {
+    id: 'math-leftright-floor',
+    label: '\\left\\lfloor ... \\right\\rfloor',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parentesi floor per parte intera inferiore',
+    filterText: '\\left\\lfloor \\floor left right floor parte intera inferiore',
+    insertText: '\\left\\lfloor ${1:x} \\right\\rfloor$0'
+  },
+  {
+    id: 'math-leftright-ceil',
+    label: '\\left\\lceil ... \\right\\rceil',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parentesi ceiling per parte intera superiore',
+    filterText: '\\left\\lceil \\ceil left right ceil soffitto parte intera superiore',
+    insertText: '\\left\\lceil ${1:x} \\right\\rceil$0'
   },
   {
     id: 'math-system',
@@ -362,6 +442,924 @@ export const LATEX_SNIPPETS_CATALOG = [
     description: 'Inserimento di parole o frasi in testo standard all\'interno di formule',
     filterText: '\\text text testo formula parole normali',
     insertText: '\\text{${1:testo}}$0'
+  },
+
+  // --- Lettere Greche (Minuscole & Maiuscole) ---
+  {
+    id: 'math-greek-alpha',
+    label: '\\alpha',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca alfa (α)',
+    filterText: '\\alpha alpha alfa greek greca',
+    insertText: '\\alpha$0'
+  },
+  {
+    id: 'math-greek-beta',
+    label: '\\beta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca beta (β)',
+    filterText: '\\beta beta greek greca',
+    insertText: '\\beta$0'
+  },
+  {
+    id: 'math-greek-gamma',
+    label: '\\gamma',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca gamma minuscola (γ)',
+    filterText: '\\gamma gamma greek greca',
+    insertText: '\\gamma$0'
+  },
+  {
+    id: 'math-greek-delta',
+    label: '\\delta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca delta minuscola (δ)',
+    filterText: '\\delta delta dirac laplaciano greek greca',
+    insertText: '\\delta$0'
+  },
+  {
+    id: 'math-greek-epsilon',
+    label: '\\epsilon',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca epsilon classica (ϵ)',
+    filterText: '\\epsilon epsilon eps greek greca',
+    insertText: '\\epsilon$0'
+  },
+  {
+    id: 'math-greek-varepsilon',
+    label: '\\varepsilon',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca epsilon curva / variante (ε)',
+    filterText: '\\varepsilon varepsilon eps greek greca',
+    insertText: '\\varepsilon$0'
+  },
+  {
+    id: 'math-greek-zeta',
+    label: '\\zeta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca zeta (ζ)',
+    filterText: '\\zeta zeta riemann greek greca',
+    insertText: '\\zeta$0'
+  },
+  {
+    id: 'math-greek-eta',
+    label: '\\eta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca eta (η)',
+    filterText: '\\eta eta rendimento viscosita greek greca',
+    insertText: '\\eta$0'
+  },
+  {
+    id: 'math-greek-theta',
+    label: '\\theta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca theta classica (θ)',
+    filterText: '\\theta theta angolo greek greca',
+    insertText: '\\theta$0'
+  },
+  {
+    id: 'math-greek-vartheta',
+    label: '\\vartheta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca theta variante aperta (ϑ)',
+    filterText: '\\vartheta vartheta theta angolo greek greca',
+    insertText: '\\vartheta$0'
+  },
+  {
+    id: 'math-greek-iota',
+    label: '\\iota',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca iota (ι)',
+    filterText: '\\iota iota greek greca',
+    insertText: '\\iota$0'
+  },
+  {
+    id: 'math-greek-kappa',
+    label: '\\kappa',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca kappa (κ)',
+    filterText: '\\kappa kappa curvatura greek greca',
+    insertText: '\\kappa$0'
+  },
+  {
+    id: 'math-greek-lambda',
+    label: '\\lambda',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca lambda minuscola (λ)',
+    filterText: '\\lambda lambda autovalore lunghezza onda greek greca',
+    insertText: '\\lambda$0'
+  },
+  {
+    id: 'math-greek-mu',
+    label: '\\mu',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca mu (μ)',
+    filterText: '\\mu mu micro media micrometro greek greca',
+    insertText: '\\mu$0'
+  },
+  {
+    id: 'math-greek-nu',
+    label: '\\nu',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca nu (ν)',
+    filterText: '\\nu nu frequenza gradi liberta greek greca',
+    insertText: '\\nu$0'
+  },
+  {
+    id: 'math-greek-xi',
+    label: '\\xi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca xi (ξ)',
+    filterText: '\\xi xi csi greek greca',
+    insertText: '\\xi$0'
+  },
+  {
+    id: 'math-greek-pi',
+    label: '\\pi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Costante Pi greco (π)',
+    filterText: '\\pi pi greco 3.14 greek greca',
+    insertText: '\\pi$0'
+  },
+  {
+    id: 'math-greek-varpi',
+    label: '\\varpi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca pi variante (ϖ)',
+    filterText: '\\varpi varpi pi variante omega greco',
+    insertText: '\\varpi$0'
+  },
+  {
+    id: 'math-greek-rho',
+    label: '\\rho',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca rho (ρ)',
+    filterText: '\\rho rho densita raggio resistivita greek greca',
+    insertText: '\\rho$0'
+  },
+  {
+    id: 'math-greek-varrho',
+    label: '\\varrho',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca rho variante (ϱ)',
+    filterText: '\\varrho varrho rho densita variante greek greca',
+    insertText: '\\varrho$0'
+  },
+  {
+    id: 'math-greek-sigma',
+    label: '\\sigma',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca sigma minuscola (σ)',
+    filterText: '\\sigma sigma deviazione standard tensione superficie greek greca',
+    insertText: '\\sigma$0'
+  },
+  {
+    id: 'math-greek-varsigma',
+    label: '\\varsigma',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca sigma finale (ς)',
+    filterText: '\\varsigma varsigma sigma finale greek greca',
+    insertText: '\\varsigma$0'
+  },
+  {
+    id: 'math-greek-tau',
+    label: '\\tau',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca tau (τ)',
+    filterText: '\\tau tau tempo caratteristico torsione greek greca',
+    insertText: '\\tau$0'
+  },
+  {
+    id: 'math-greek-upsilon',
+    label: '\\upsilon',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca upsilon (υ)',
+    filterText: '\\upsilon upsilon greek greca',
+    insertText: '\\upsilon$0'
+  },
+  {
+    id: 'math-greek-phi',
+    label: '\\phi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca phi classica (ϕ)',
+    filterText: '\\phi phi angolo fase flusso sezione aurea greek greca',
+    insertText: '\\phi$0'
+  },
+  {
+    id: 'math-greek-varphi',
+    label: '\\varphi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca phi variante (φ)',
+    filterText: '\\varphi varphi phi variante fase flusso greek greca',
+    insertText: '\\varphi$0'
+  },
+  {
+    id: 'math-greek-chi',
+    label: '\\chi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca chi (χ)',
+    filterText: '\\chi chi quadro suscettivita greek greca',
+    insertText: '\\chi$0'
+  },
+  {
+    id: 'math-greek-psi',
+    label: '\\psi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca psi minuscola (ψ)',
+    filterText: '\\psi psi funzione onda schrodinger greek greca',
+    insertText: '\\psi$0'
+  },
+  {
+    id: 'math-greek-omega',
+    label: '\\omega',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca omega minuscola / pulsazione (ω)',
+    filterText: '\\omega omega pulsazione frequenza angolare greek greca',
+    insertText: '\\omega$0'
+  },
+  {
+    id: 'math-greek-Gamma-cap',
+    label: '\\Gamma',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Gamma maiuscola (Γ)',
+    filterText: '\\Gamma Gamma funzione gamma maiuscola',
+    insertText: '\\Gamma$0'
+  },
+  {
+    id: 'math-greek-Delta-cap',
+    label: '\\Delta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Delta maiuscola (Δ)',
+    filterText: '\\Delta Delta variazione discriminante laplaciano maiuscola',
+    insertText: '\\Delta$0'
+  },
+  {
+    id: 'math-greek-Theta-cap',
+    label: '\\Theta',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Theta maiuscola (Θ)',
+    filterText: '\\Theta Theta asintotico maiuscola',
+    insertText: '\\Theta$0'
+  },
+  {
+    id: 'math-greek-Lambda-cap',
+    label: '\\Lambda',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Lambda maiuscola (Λ)',
+    filterText: '\\Lambda Lambda cosmologica matrice diagonale maiuscola',
+    insertText: '\\Lambda$0'
+  },
+  {
+    id: 'math-greek-Xi-cap',
+    label: '\\Xi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Xi maiuscola (Ξ)',
+    filterText: '\\Xi Xi maiuscola',
+    insertText: '\\Xi$0'
+  },
+  {
+    id: 'math-greek-Pi-cap',
+    label: '\\Pi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Pi maiuscola (Π)',
+    filterText: '\\Pi Pi prodotto maiuscola',
+    insertText: '\\Pi$0'
+  },
+  {
+    id: 'math-greek-Sigma-cap',
+    label: '\\Sigma',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Sigma maiuscola (Σ)',
+    filterText: '\\Sigma Sigma sommatoria alfabeto maiuscola',
+    insertText: '\\Sigma$0'
+  },
+  {
+    id: 'math-greek-Upsilon-cap',
+    label: '\\Upsilon',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Upsilon maiuscola (Υ)',
+    filterText: '\\Upsilon Upsilon maiuscola',
+    insertText: '\\Upsilon$0'
+  },
+  {
+    id: 'math-greek-Phi-cap',
+    label: '\\Phi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Phi maiuscola (Φ)',
+    filterText: '\\Phi Phi potenziale flusso maiuscola',
+    insertText: '\\Phi$0'
+  },
+  {
+    id: 'math-greek-Psi-cap',
+    label: '\\Psi',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Psi maiuscola (Ψ)',
+    filterText: '\\Psi Psi funzione d onda maiuscola',
+    insertText: '\\Psi$0'
+  },
+  {
+    id: 'math-greek-Omega-cap',
+    label: '\\Omega',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Lettera greca Omega maiuscola / Ohm (Ω)',
+    filterText: '\\Omega Omega ohm spazio campionario maiuscola',
+    insertText: '\\Omega$0'
+  },
+
+  // --- Operatori e Simboli Matematici ---
+  {
+    id: 'math-sym-infty',
+    label: '\\infty',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Simbolo di infinito (∞)',
+    filterText: '\\infty infty infinito oo',
+    insertText: '\\infty$0'
+  },
+  {
+    id: 'math-sym-pm',
+    label: '\\pm',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Segno più o meno (±)',
+    filterText: '\\pm pm piu meno +- plus minus',
+    insertText: '\\pm$0'
+  },
+  {
+    id: 'math-sym-mp',
+    label: '\\mp',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Segno meno o più (∓)',
+    filterText: '\\mp mp meno piu -+ minus plus',
+    insertText: '\\mp$0'
+  },
+  {
+    id: 'math-sym-times',
+    label: '\\times',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Segno di moltiplicazione cartesiana o per (×)',
+    filterText: '\\times times per moltiplicazione x cross',
+    insertText: '\\times$0'
+  },
+  {
+    id: 'math-sym-cdot',
+    label: '\\cdot',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Punto centrato di moltiplicazione o prodotto scalare (·)',
+    filterText: '\\cdot cdot punto moltiplicazione dot scalare',
+    insertText: '\\cdot$0'
+  },
+  {
+    id: 'math-sym-div',
+    label: '\\div',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Segno di divisione classica (÷)',
+    filterText: '\\div div divisione diviso',
+    insertText: '\\div$0'
+  },
+  {
+    id: 'math-sym-neq',
+    label: '\\neq',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Diverso da (≠)',
+    filterText: '\\neq neq diverso not equal !=',
+    insertText: '\\neq$0'
+  },
+  {
+    id: 'math-sym-leq',
+    label: '\\leq',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Minore o uguale a (≤)',
+    filterText: '\\leq leq le minore uguale <=',
+    insertText: '\\leq$0'
+  },
+  {
+    id: 'math-sym-geq',
+    label: '\\geq',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Maggiore o uguale a (≥)',
+    filterText: '\\geq geq ge maggiore uguale >=',
+    insertText: '\\geq$0'
+  },
+  {
+    id: 'math-sym-approx',
+    label: '\\approx',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Circa uguale / approssimato (≈)',
+    filterText: '\\approx approx circa approssimato ~=',
+    insertText: '\\approx$0'
+  },
+  {
+    id: 'math-sym-equiv',
+    label: '\\equiv',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Identicamente uguale o congruo (≡)',
+    filterText: '\\equiv equiv identico congruo identicamente',
+    insertText: '\\equiv$0'
+  },
+  {
+    id: 'math-sym-sim',
+    label: '\\sim',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Simile o distribuito come (~)',
+    filterText: '\\sim sim distribuito come simile tilde',
+    insertText: '\\sim$0'
+  },
+  {
+    id: 'math-sym-propto',
+    label: '\\propto',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Proporzionale a (∝)',
+    filterText: '\\propto propto proporzionale a',
+    insertText: '\\propto$0'
+  },
+  {
+    id: 'math-sym-forall',
+    label: '\\forall',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Quantificatore universale Per ogni (∀)',
+    filterText: '\\forall forall per ogni quantificatore universale',
+    insertText: '\\forall$0'
+  },
+  {
+    id: 'math-sym-exists',
+    label: '\\exists',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Quantificatore esistenziale Esiste (∃)',
+    filterText: '\\exists exists esiste quantificatore esistenziale',
+    insertText: '\\exists$0'
+  },
+  {
+    id: 'math-sym-nexists',
+    label: '\\nexists',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: 'amssymb',
+    description: 'Non esiste (∄)',
+    filterText: '\\nexists nexists non esiste',
+    insertText: '\\nexists$0'
+  },
+  {
+    id: 'math-sym-in',
+    label: '\\in',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Appartiene all\'insieme (∈)',
+    filterText: '\\in in appartiene elemento insieme',
+    insertText: '\\in$0'
+  },
+  {
+    id: 'math-sym-notin',
+    label: '\\notin',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Non appartiene all\'insieme (∉)',
+    filterText: '\\notin notin non appartiene',
+    insertText: '\\notin$0'
+  },
+  {
+    id: 'math-sym-subset',
+    label: '\\subset',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Sottoinsieme proprio (⊂)',
+    filterText: '\\subset subset sottoinsieme proprio',
+    insertText: '\\subset$0'
+  },
+  {
+    id: 'math-sym-subseteq',
+    label: '\\subseteq',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Sottoinsieme o uguale (⊆)',
+    filterText: '\\subseteq subseteq sottoinsieme o uguale',
+    insertText: '\\subseteq$0'
+  },
+  {
+    id: 'math-sym-cup',
+    label: '\\cup',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Unione insiemistica (∪)',
+    filterText: '\\cup cup unione insiemi',
+    insertText: '\\cup$0'
+  },
+  {
+    id: 'math-sym-cap',
+    label: '\\cap',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Intersezione insiemistica (∩)',
+    filterText: '\\cap cap intersezione insiemi',
+    insertText: '\\cap$0'
+  },
+  {
+    id: 'math-sym-setminus',
+    label: '\\setminus',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Differenza insiemistica (∖)',
+    filterText: '\\setminus setminus differenza insiemi senza',
+    insertText: '\\setminus$0'
+  },
+  {
+    id: 'math-sym-emptyset',
+    label: '\\emptyset',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Insieme vuoto (∅)',
+    filterText: '\\emptyset emptyset insieme vuoto',
+    insertText: '\\emptyset$0'
+  },
+  {
+    id: 'math-sym-to',
+    label: '\\to',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Tende a / freccia destra (→)',
+    filterText: '\\to to freccia destra tende a -> rightarrow',
+    insertText: '\\to$0'
+  },
+  {
+    id: 'math-sym-leftarrow',
+    label: '\\leftarrow',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Freccia verso sinistra (←)',
+    filterText: '\\leftarrow leftarrow freccia sinistra <-',
+    insertText: '\\leftarrow$0'
+  },
+  {
+    id: 'math-sym-implies',
+    label: '\\implies',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: 'amsmath',
+    description: 'Implicazione logica (⇒)',
+    filterText: '\\implies implies implica => freccia doppia destra',
+    insertText: '\\implies$0'
+  },
+  {
+    id: 'math-sym-iff',
+    label: '\\iff',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: 'amsmath',
+    description: 'Se e solo se / equivalenza logica (⇔)',
+    filterText: '\\iff iff se e solo se equivalenza logica <=>',
+    insertText: '\\iff$0'
+  },
+  {
+    id: 'math-sym-mapsto',
+    label: '\\mapsto',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Mappa in (↦)',
+    filterText: '\\mapsto mapsto mappa in |->',
+    insertText: '\\mapsto$0'
+  },
+  {
+    id: 'math-sym-nabla',
+    label: '\\nabla',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Operatore Nabla / gradiente (∇)',
+    filterText: '\\nabla nabla gradiente divergenza rotore',
+    insertText: '\\nabla$0'
+  },
+  {
+    id: 'math-sym-hbar',
+    label: '\\hbar',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Costante di Planck ridotta h-tagliata (ℏ)',
+    filterText: '\\hbar hbar costante planck ridotta quantistica',
+    insertText: '\\hbar$0'
+  },
+  {
+    id: 'math-sym-perp',
+    label: '\\perp',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Perpendicolare / ortogonale (⊥)',
+    filterText: '\\perp perp perpendicolare ortogonale',
+    insertText: '\\perp$0'
+  },
+  {
+    id: 'math-sym-parallel',
+    label: '\\parallel',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Parallelo (∥)',
+    filterText: '\\parallel parallel parallelo',
+    insertText: '\\parallel$0'
+  },
+
+  // --- Vettori e Accenti Matematici ---
+  {
+    id: 'math-acc-vec',
+    label: '\\vec',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Vettore con freccia superiore',
+    filterText: '\\vec vec vettore freccia',
+    insertText: '\\vec{${1:v}}$0'
+  },
+  {
+    id: 'math-acc-hat',
+    label: '\\hat',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Accento circonflesso per stimatore o versore',
+    filterText: '\\hat hat cappello stimatore versore',
+    insertText: '\\hat{${1:x}}$0'
+  },
+  {
+    id: 'math-acc-bar',
+    label: '\\bar',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Barra superiore per valor medio o coniugato',
+    filterText: '\\bar bar barra media',
+    insertText: '\\bar{${1:x}}$0'
+  },
+  {
+    id: 'math-acc-dot',
+    label: '\\dot',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Derivata temporale del primo ordine (ẋ)',
+    filterText: '\\dot dot punto derivata temporale prima',
+    insertText: '\\dot{${1:x}}$0'
+  },
+  {
+    id: 'math-acc-ddot',
+    label: '\\ddot',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Derivata temporale del secondo ordine (ẍ)',
+    filterText: '\\ddot ddot doppio punto derivata temporale seconda',
+    insertText: '\\ddot{${1:x}}$0'
+  },
+  {
+    id: 'math-acc-tilde',
+    label: '\\tilde',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Accento tilde (~)',
+    filterText: '\\tilde tilde tilde',
+    insertText: '\\tilde{${1:x}}$0'
+  },
+  {
+    id: 'math-acc-overline',
+    label: '\\overline',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Sovralineatura estesa per segmenti o chiusure',
+    filterText: '\\overline overline sovralineatura segmento',
+    insertText: '\\overline{${1:AB}}$0'
+  },
+  {
+    id: 'math-acc-underline',
+    label: '\\underline',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Sottolineatura in modalità matematica',
+    filterText: '\\underline underline sottolineatura',
+    insertText: '\\underline{${1:testo}}$0'
+  },
+  {
+    id: 'math-acc-overbrace',
+    label: '\\overbrace',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Graffa orizzontale superiore con annotazione',
+    filterText: '\\overbrace overbrace graffa sopra spiegazione',
+    insertText: '\\overbrace{${1:espressione}}^{${2:nota}}$0'
+  },
+  {
+    id: 'math-acc-underbrace',
+    label: '\\underbrace',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Graffa orizzontale inferiore con annotazione',
+    filterText: '\\underbrace underbrace graffa sotto spiegazione',
+    insertText: '\\underbrace{${1:espressione}}_{${2:nota}}$0'
+  },
+
+  // --- Funzioni Matematiche Standard ---
+  {
+    id: 'math-fn-sin',
+    label: '\\sin',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Funzione trigonometrica seno',
+    filterText: '\\sin sin seno trigonometria',
+    insertText: '\\sin(${1:x})$0'
+  },
+  {
+    id: 'math-fn-cos',
+    label: '\\cos',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Funzione trigonometrica coseno',
+    filterText: '\\cos cos coseno trigonometria',
+    insertText: '\\cos(${1:x})$0'
+  },
+  {
+    id: 'math-fn-tan',
+    label: '\\tan',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Funzione trigonometrica tangente',
+    filterText: '\\tan tan tangente trigonometria',
+    insertText: '\\tan(${1:x})$0'
+  },
+  {
+    id: 'math-fn-ln',
+    label: '\\ln',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Logaritmo naturale in base e',
+    filterText: '\\ln ln logaritmo naturale',
+    insertText: '\\ln(${1:x})$0'
+  },
+  {
+    id: 'math-fn-log',
+    label: '\\log',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Logaritmo in base arbitraria',
+    filterText: '\\log log logaritmo base',
+    insertText: '\\log_{${1:10}}(${2:x})$0'
+  },
+  {
+    id: 'math-fn-exp',
+    label: '\\exp',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Funzione esponenziale',
+    filterText: '\\exp exp esponenziale e^',
+    insertText: '\\exp(${1:x})$0'
+  },
+  {
+    id: 'math-fn-det',
+    label: '\\det',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: '',
+    description: 'Determinante di una matrice',
+    filterText: '\\det det determinante matrice',
+    insertText: '\\det(${1:A})$0'
+  },
+  {
+    id: 'math-fn-operatorname',
+    label: '\\operatorname',
+    category: 'math',
+    categoryLabel: 'Matematica & Formule',
+    package: 'amsmath',
+    description: 'Definizione inline di operatore matematico con font dritto',
+    filterText: '\\operatorname operatorname operatore personalizzato',
+    insertText: '\\operatorname{${1:nome}}(${2:x})$0'
   },
 
   // ============================================================
