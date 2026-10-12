@@ -742,7 +742,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Gamma maiuscola (Γ)',
-    filterText: '\\Gamma Gamma funzione gamma maiuscola',
+    filterText: '\\Gamma Gamma gamma funzione gamma maiuscola greek greca',
     insertText: '\\Gamma$0'
   },
   {
@@ -752,7 +752,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Delta maiuscola (Δ)',
-    filterText: '\\Delta Delta variazione discriminante laplaciano maiuscola',
+    filterText: '\\Delta Delta delta variazione discriminante laplaciano maiuscola greek greca',
     insertText: '\\Delta$0'
   },
   {
@@ -762,7 +762,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Theta maiuscola (Θ)',
-    filterText: '\\Theta Theta asintotico maiuscola',
+    filterText: '\\Theta Theta theta asintotico maiuscola greek greca',
     insertText: '\\Theta$0'
   },
   {
@@ -772,7 +772,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Lambda maiuscola (Λ)',
-    filterText: '\\Lambda Lambda cosmologica matrice diagonale maiuscola',
+    filterText: '\\Lambda Lambda lambda cosmologica matrice diagonale maiuscola greek greca',
     insertText: '\\Lambda$0'
   },
   {
@@ -782,7 +782,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Xi maiuscola (Ξ)',
-    filterText: '\\Xi Xi maiuscola',
+    filterText: '\\Xi Xi xi maiuscola greek greca',
     insertText: '\\Xi$0'
   },
   {
@@ -792,7 +792,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Pi maiuscola (Π)',
-    filterText: '\\Pi Pi prodotto maiuscola',
+    filterText: '\\Pi Pi pi prodotto maiuscola greek greca',
     insertText: '\\Pi$0'
   },
   {
@@ -802,7 +802,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Sigma maiuscola (Σ)',
-    filterText: '\\Sigma Sigma sommatoria alfabeto maiuscola',
+    filterText: '\\Sigma Sigma sigma sommatoria alfabeto maiuscola greek greca',
     insertText: '\\Sigma$0'
   },
   {
@@ -812,7 +812,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Upsilon maiuscola (Υ)',
-    filterText: '\\Upsilon Upsilon maiuscola',
+    filterText: '\\Upsilon Upsilon upsilon maiuscola greek greca',
     insertText: '\\Upsilon$0'
   },
   {
@@ -822,7 +822,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Phi maiuscola (Φ)',
-    filterText: '\\Phi Phi potenziale flusso maiuscola',
+    filterText: '\\Phi Phi phi potenziale flusso maiuscola greek greca',
     insertText: '\\Phi$0'
   },
   {
@@ -832,7 +832,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Psi maiuscola (Ψ)',
-    filterText: '\\Psi Psi funzione d onda maiuscola',
+    filterText: '\\Psi Psi psi funzione d onda maiuscola greek greca',
     insertText: '\\Psi$0'
   },
   {
@@ -842,7 +842,7 @@ export const LATEX_SNIPPETS_CATALOG = [
     categoryLabel: 'Matematica & Formule',
     package: '',
     description: 'Lettera greca Omega maiuscola / Ohm (Ω)',
-    filterText: '\\Omega Omega ohm spazio campionario maiuscola',
+    filterText: '\\Omega Omega omega ohm spazio campionario maiuscola greek greca',
     insertText: '\\Omega$0'
   },
 

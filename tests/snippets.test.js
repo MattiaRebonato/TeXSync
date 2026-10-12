@@ -108,4 +108,86 @@ describe('LaTeX Snippet Library Catalog & Utilities', () => {
     expect(isSnippetFavorite('math-cases')).toBe(false);
     expect(getFavoriteSnippetIds()).not.toContain('math-cases');
   });
+
+  it('7. Math Delimiters Suite: comprehensive \\left \\right brackets, braces, norms and evaluations', () => {
+    const delimiterSnippetIds = [
+      'math-leftright',
+      'math-leftright-square',
+      'math-leftright-curly',
+      'math-leftright-abs',
+      'math-leftright-norm',
+      'math-leftright-angle',
+      'math-leftright-floor',
+      'math-leftright-ceil',
+      'math-leftright-eval'
+    ];
+
+    for (const id of delimiterSnippetIds) {
+      const snippet = LATEX_SNIPPETS_CATALOG.find(s => s.id === id);
+      expect(snippet, `Snippet ${id} should exist in catalog`).toBeDefined();
+      expect(snippet.category).toBe('math');
+      expect(snippet.insertText).toContain('\\left');
+      expect(snippet.insertText).toContain('\\right');
+    }
+
+    // Specific structure assertions
+    const curly = LATEX_SNIPPETS_CATALOG.find(s => s.id === 'math-leftright-curly');
+    expect(curly.insertText).toContain('\\left\\{');
+    expect(curly.insertText).toContain('\\right\\}');
+
+    const norm = LATEX_SNIPPETS_CATALOG.find(s => s.id === 'math-leftright-norm');
+    expect(norm.insertText).toContain('\\left\\|');
+    expect(norm.insertText).toContain('\\right\\|');
+
+    const evalSnip = LATEX_SNIPPETS_CATALOG.find(s => s.id === 'math-leftright-eval');
+    expect(evalSnip.insertText).toContain('\\left.');
+    expect(evalSnip.insertText).toContain('\\right|');
+  });
+
+  it('8. Greek Letters Coverage: all standard lowercase and uppercase Greek letters', () => {
+    const greekLower = [
+      'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta',
+      'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', 'pi', 'rho', 'sigma',
+      'tau', 'upsilon', 'phi', 'chi', 'psi', 'omega'
+    ];
+    for (const name of greekLower) {
+      const snip = LATEX_SNIPPETS_CATALOG.find(s => s.id === `math-greek-${name}`);
+      expect(snip, `Greek lowercase letter \\${name} should exist`).toBeDefined();
+      expect(snip.insertText).toBe(`\\${name}$0`);
+      expect(snip.filterText).toContain(name);
+    }
+
+    const greekUpper = ['Gamma', 'Delta', 'Theta', 'Lambda', 'Xi', 'Pi', 'Sigma', 'Upsilon', 'Phi', 'Psi', 'Omega'];
+    for (const name of greekUpper) {
+      const snip = LATEX_SNIPPETS_CATALOG.find(s => s.id === `math-greek-${name}-cap`);
+      expect(snip, `Greek uppercase letter \\${name} should exist`).toBeDefined();
+      expect(snip.insertText).toBe(`\\${name}$0`);
+      expect(snip.filterText).toContain(name.toLowerCase());
+    }
+  });
+
+  it('9. Math Symbols, Relations & Functions: key operators, arrows, logic and functions', () => {
+    const expectedSymbols = [
+      { id: 'math-sym-infty', text: '\\infty' },
+      { id: 'math-sym-pm', text: '\\pm' },
+      { id: 'math-sym-times', text: '\\times' },
+      { id: 'math-sym-cdot', text: '\\cdot' },
+      { id: 'math-sym-neq', text: '\\neq' },
+      { id: 'math-sym-leq', text: '\\leq' },
+      { id: 'math-sym-geq', text: '\\geq' },
+      { id: 'math-sym-forall', text: '\\forall' },
+      { id: 'math-sym-exists', text: '\\exists' },
+      { id: 'math-sym-in', text: '\\in' },
+      { id: 'math-sym-to', text: '\\to' },
+      { id: 'math-sym-implies', text: '\\implies' },
+      { id: 'math-acc-vec', text: '\\vec{' },
+      { id: 'math-fn-sin', text: '\\sin' }
+    ];
+
+    for (const { id, text } of expectedSymbols) {
+      const snip = LATEX_SNIPPETS_CATALOG.find(s => s.id === id);
+      expect(snip, `Symbol ${id} should exist`).toBeDefined();
+      expect(snip.insertText).toContain(text);
+    }
+  });
 });
