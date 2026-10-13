@@ -454,8 +454,8 @@ function initMonaco() {
           // Numbers
           [/\b\d+(\.\d+)?\b/, 'number'],
 
-          // Bracket options [...]
-          [/\[[^\]]*\]/, 'string.option']
+          // Bracket options
+          [/[{}()\[\]]/, 'delimiter.bracket']
         ],
 
         displayMathDollar: [
