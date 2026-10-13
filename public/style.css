@@ -4728,3 +4728,15 @@ kbd {
   max-width: 400px;
   line-height: 1.5;
 }
+
+/* Evidenziazione temporanea della riga del cursore remoto (Modifica 2) */
+.remote-cursor-line-highlight {
+  background-color: rgba(16, 185, 129, 0.28) !important;
+  animation: remoteCursorLineFade 1.5s ease-out forwards;
+}
+
+@keyframes remoteCursorLineFade {
+  0% { background-color: rgba(16, 185, 129, 0.38); }
+  60% { background-color: rgba(16, 185, 129, 0.25); }
+  100% { background-color: rgba(16, 185, 129, 0.04); }
+}

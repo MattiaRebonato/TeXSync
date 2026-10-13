@@ -532,6 +532,44 @@ function initMonaco() {
       }
     });
 
+    // 5. TeXSync Ultra Theme
+    state.monaco.editor.defineTheme('texsync-ultra', {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [
+        { token: 'comment', foreground: '6a9955', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'c586c0', fontStyle: 'bold' },
+        { token: 'keyword.control', foreground: 'c586c0' },
+        { token: 'keyword.section', foreground: '569cd6', fontStyle: 'bold' },
+        { token: 'keyword.format', foreground: 'dcdcaa' },
+        { token: 'keyword.math', foreground: '4ec9b0' },
+        { token: 'type.environment', foreground: '4ec9b0', fontStyle: 'bold' },
+        { token: 'string.reference', foreground: '9cdcfe' },
+        { token: 'string.option', foreground: 'ce9178' },
+        { token: 'string', foreground: 'ce9178' },
+        { token: 'number', foreground: 'b5cea8' },
+        { token: 'variable.parameter', foreground: '9cdcfe', fontStyle: 'italic' },
+        { token: 'delimiter.math', foreground: 'ffd700', fontStyle: 'bold' },
+        { token: 'delimiter.bracket', foreground: 'ffd700' },
+        { token: 'delimiter.escape', foreground: 'd7ba7d' },
+        { token: 'delimiter', foreground: 'd4d4d4' },
+        { token: 'tag', foreground: '569cd6' }
+      ],
+      colors: {
+        'editor.background': '#131417',
+        'editor.foreground': '#d4d4d4',
+        'editor.lineHighlightBackground': '#1a1c22',
+        'editorLineNumber.foreground': '#5a6375',
+        'editorLineNumber.activeForeground': '#10b981',
+        'editorCursor.foreground': '#10b981',
+        'editor.selectionBackground': '#264f78',
+        'editor.inactiveSelectionBackground': '#1e3855',
+        'editorBracketMatch.background': '#0e2f44',
+        'editorBracketMatch.border': '#007acc',
+        'editorGutter.background': '#131417'
+      }
+    });
+
     registerLatexSnippets();
     registerDynamicRefCiteProvider();
 
@@ -830,10 +868,24 @@ function initMonaco() {
     state.editor.onDidChangeCursorPosition((e) => {
       const pos = e.position;
       sbCursor.textContent = `Ln ${pos.lineNumber}, Col ${pos.column}`;
+      let relPos = null;
+      try {
+        const yText = state.doc.getText(`file:${state.currentFile}`);
+        const model = state.editor.getModel();
+        if (model && yText) {
+          const offset = model.getOffsetAt(pos);
+          relPos = Y.createRelativePositionFromTypeIndex(yText, offset);
+        }
+      } catch (err) {
+        // Safe relative position calculation
+      }
       state.awareness.setLocalStateField('cursor', {
         file: state.currentFile,
         lineNumber: pos.lineNumber,
-        column: pos.column
+        column: pos.column,
+        relPos: relPos,
+        head: relPos,
+        anchor: relPos
       });
       updateMathPreview();
     });
@@ -1079,8 +1131,111 @@ function updateCollaboratorsUI() {
     if (u.isSelf) bubble.classList.add('self-bubble');
     bubble.style.backgroundColor = u.color;
     bubble.textContent = (u.name || 'U').charAt(0).toUpperCase();
-    bubble.title = `${u.name} ${u.isSelf ? '(Tu)' : '(Online)'}`;
+
+    if (u.isSelf) {
+      bubble.title = `${u.name} (Tu)`;
+      bubble.style.cursor = 'default';
+    } else {
+      bubble.style.cursor = 'pointer';
+      bubble.title = `Vai al cursore di ${u.name}`;
+      bubble.setAttribute('role', 'button');
+      bubble.setAttribute('tabindex', '0');
+      bubble.setAttribute('aria-label', `Vai al cursore di ${u.name}`);
+      bubble.addEventListener('click', () => jumpToCollaboratorCursor(u));
+      bubble.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          jumpToCollaboratorCursor(u);
+        }
+      });
+    }
+
     collaboratorAvatars.appendChild(bubble);
+  }
+}
+
+// Modifica 2: Click sull'avatar porta al cursore del collaboratore
+function jumpToCollaboratorCursor(u) {
+  // 8. Il click sull'icona del proprio utente non deve fare nulla di speciale
+  if (u.isSelf) return;
+
+  // 1. Leggi la posizione del cursore remoto dallo stato di awareness di Yjs
+  const states = state.awareness.getStates();
+  const peerState = states.get(u.clientId);
+  const cursor = peerState?.cursor;
+
+  // 6. Se il collaboratore non ha un cursore attivo o non è su nessun file
+  if (!cursor || !cursor.file) {
+    showToast(`Nessuna posizione disponibile per ${u.name}`);
+    return;
+  }
+
+  const performJump = () => {
+    if (!state.editor || !window.monaco) {
+      showToast(`Nessuna posizione disponibile per ${u.name}`);
+      return;
+    }
+
+    const model = state.editor.getModel();
+    let targetPos = null;
+
+    // 2. Converti la posizione relativa (Y.RelativePosition) in posizione assoluta nel documento
+    // con Y.createAbsolutePositionFromRelativePosition, usando il documento Y del file su cui quel collaboratore si trova
+    const relPos = cursor.head || cursor.anchor || cursor.relPos;
+    if (relPos) {
+      try {
+        const absPos = Y.createAbsolutePositionFromRelativePosition(relPos, state.doc);
+        if (absPos && model && typeof absPos.index === 'number') {
+          targetPos = model.getPositionAt(absPos.index);
+        }
+      } catch (err) {
+        console.warn('Errore calcolo posizione relativa Yjs:', err);
+      }
+    }
+
+    // Fallback se relativePosition non è presente o fallisce ma lineNumber è presente
+    if (!targetPos && cursor.lineNumber) {
+      targetPos = {
+        lineNumber: cursor.lineNumber,
+        column: cursor.column || 1
+      };
+    }
+
+    if (!targetPos || !targetPos.lineNumber) {
+      showToast(`Nessuna posizione disponibile per ${u.name}`);
+      return;
+    }
+
+    // 4. Porta la vista di Monaco su quella posizione con editor.revealPositionInCenter
+    // e posiziona il cursore locale su quel punto (permette all'utente di continuare immediatamente a scrivere)
+    state.editor.revealPositionInCenter(targetPos);
+    state.editor.setPosition(targetPos);
+    state.editor.focus();
+
+    // 5. Evidenzia brevemente la riga del cursore remoto (decorazione Monaco che sfuma dopo ~1,5 secondi)
+    const highlightDecorations = state.editor.deltaDecorations([], [
+      {
+        range: new window.monaco.Range(targetPos.lineNumber, 1, targetPos.lineNumber, 1),
+        options: {
+          isWholeLine: true,
+          className: 'remote-cursor-line-highlight'
+        }
+      }
+    ]);
+
+    setTimeout(() => {
+      if (state.editor) {
+        state.editor.deltaDecorations(highlightDecorations, []);
+      }
+    }, 1500);
+  };
+
+  // 3. Se il collaboratore è su un file diverso da quello aperto, apri prima quel file
+  if (cursor.file !== state.currentFile) {
+    selectFile(cursor.file);
+    setTimeout(performJump, 100);
+  } else {
+    performJump();
   }
 }
 
