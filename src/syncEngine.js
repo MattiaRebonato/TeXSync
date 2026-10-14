@@ -53,8 +53,6 @@ export class SyncEngine {
     this.cleanupConnection = null;
     this.reconnectTimeout = null;
     this.isStopping = false;
-    this.isPaused = false;
-    this.pendingWrites = new Map(); // relativePath -> { type, content, item }
 
     // Build ignore matcher
     this.ig = ignore().add(DEFAULT_IGNORE_PATTERNS);
@@ -458,52 +456,7 @@ export class SyncEngine {
     }
   }
 
-  pause() {
-    this.isPaused = true;
-  }
-
-  resume() {
-    this.isPaused = false;
-    if (this.pendingWrites && this.pendingWrites.size > 0) {
-      for (const [relPath, op] of this.pendingWrites.entries()) {
-        try {
-          if (op.type === 'text') {
-            this.writeTextToDisk(relPath, op.content);
-          } else if (op.type === 'binary') {
-            this.handleRemoteBinaryWrite(relPath, op.item);
-          } else if (op.type === 'delete') {
-            this.handleRemoteFileDelete(relPath);
-          }
-        } catch (err) {
-          console.error(`[SyncEngine] Error flushing pending write (${relPath}):`, err.message);
-        }
-      }
-      this.pendingWrites.clear();
-    }
-  }
-
-  flushAllFromDoc() {
-    for (const [relPath, item] of this.filesMap.entries()) {
-      if (this.isIgnored(relPath) || !relPath || relPath.endsWith('/.gitkeep')) continue;
-      try {
-        if (item.type === 'text') {
-          const yText = this.doc.getText(`file:${relPath}`);
-          this.writeTextToDisk(relPath, yText.toString());
-        } else if (item.type === 'binary' && item.data) {
-          this.handleRemoteBinaryWrite(relPath, item);
-        }
-      } catch (err) {
-        console.warn(`[SyncEngine] Notice flushing ${relPath}:`, err.message);
-      }
-    }
-  }
-
   writeTextToDisk(relativePath, content) {
-    if (this.isPaused) {
-      this.pendingWrites.set(relativePath, { type: 'text', content });
-      return;
-    }
-
     const fullPath = path.join(this.projectDir, relativePath);
     const newHash = sha256(Buffer.from(content, 'utf8'));
 
@@ -536,11 +489,6 @@ export class SyncEngine {
   }
 
   handleRemoteBinaryWrite(relativePath, item) {
-    if (this.isPaused) {
-      this.pendingWrites.set(relativePath, { type: 'binary', item });
-      return;
-    }
-
     if (!item.data) return;
     const fullPath = path.join(this.projectDir, relativePath);
     const buffer = Buffer.from(item.data, 'base64');
@@ -565,11 +513,6 @@ export class SyncEngine {
   }
 
   handleRemoteFileDelete(relativePath) {
-    if (this.isPaused) {
-      this.pendingWrites.set(relativePath, { type: 'delete' });
-      return;
-    }
-
     const fullPath = path.join(this.projectDir, relativePath);
     this.observedTexts.delete(relativePath);
     this.knownHashes.delete(relativePath);

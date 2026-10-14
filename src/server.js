@@ -192,37 +192,129 @@ export function createServer(options = {}) {
       } catch {}
     }
 
+    const snapshotId = `snapshot_${room.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const snapshotBase = path.join(dataDir, '.texsync_snapshots', snapshotId);
+
+    const parentDir = path.dirname(compileDir);
+    const folderName = path.basename(compileDir);
+    const hasParent = parentDir && parentDir !== compileDir && path.dirname(parentDir) !== parentDir;
+
+    const snapshotParent = hasParent ? snapshotBase : snapshotBase;
+    const snapshotProject = hasParent ? path.join(snapshotBase, folderName) : snapshotBase;
+
     const compileTask = (async () => {
-      // 1. Ensure latest state from room.doc is written to compileDir
-      if (room.syncEngine) {
-        room.syncEngine.flushAllFromDoc();
-        room.syncEngine.pause();
-      } else {
-        const filesMap = room.doc.getMap('files');
-        for (const [relPath, meta] of filesMap.entries()) {
-          if (!relPath || relPath.endsWith('/.gitkeep')) continue;
-          const dest = path.join(compileDir, relPath);
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          if (meta.type === 'text') {
-            const yText = room.doc.getText(`file:${relPath}`);
-            fs.writeFileSync(dest, yText.toString(), 'utf8');
-          } else if (meta.data) {
-            fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
+      fs.mkdirSync(snapshotProject, { recursive: true });
+
+      const copySafe = (src, dest, maxDepth = 2, currentDepth = 0) => {
+        if (currentDepth > maxDepth) return;
+        try {
+          fs.mkdirSync(dest, { recursive: true });
+          const entries = fs.readdirSync(src, { withFileTypes: true });
+          for (const entry of entries) {
+            if (
+              entry.name === 'build' ||
+              entry.name.startsWith('.git') ||
+              entry.name === '.texsync_snapshots' ||
+              entry.name === '.texsync' ||
+              entry.name === '.texsync-server' ||
+              entry.name === 'node_modules' ||
+              entry.name === '.vscode' ||
+              entry.name === 'dist'
+            ) continue;
+
+            const srcPath = path.join(src, entry.name);
+            const destPath = path.join(dest, entry.name);
+            if (entry.isDirectory()) {
+              copySafe(srcPath, destPath, maxDepth, currentDepth + 1);
+            } else {
+              fs.copyFileSync(srcPath, destPath);
+            }
           }
+        } catch (copyErr) {
+          console.warn('[Server] Notice copying snapshot files:', copyErr.message);
+        }
+      };
+
+      // 1. If hasParent: copy parent directory files so \input{../...} references resolve
+      if (hasParent && fs.existsSync(parentDir)) {
+        try {
+          const parentEntries = fs.readdirSync(parentDir, { withFileTypes: true });
+          for (const entry of parentEntries) {
+            if (entry.name === folderName) continue; // Project folder handled specifically
+            if (
+              entry.name === 'build' ||
+              entry.name.startsWith('.git') ||
+              entry.name === '.texsync_snapshots' ||
+              entry.name === '.texsync' ||
+              entry.name === '.texsync-server' ||
+              entry.name === 'node_modules'
+            ) continue;
+            const srcPath = path.join(parentDir, entry.name);
+            const destPath = path.join(snapshotParent, entry.name);
+            if (entry.isDirectory()) {
+              copySafe(srcPath, destPath, 2, 0);
+            } else {
+              fs.copyFileSync(srcPath, destPath);
+            }
+          }
+        } catch (parentErr) {
+          console.warn('[Server] Notice copying parent snapshot files:', parentErr.message);
         }
       }
 
-      room.isCompiling = true;
-      try {
-        const result = await compiler.compile(compileDir, mainFile, engine);
-        room.lastCompileResult = result;
-        return result;
-      } finally {
-        room.isCompiling = false;
-        if (room.syncEngine) {
-          room.syncEngine.resume();
+      // 2. Copy current project directory files
+      if (fs.existsSync(compileDir)) {
+        copySafe(compileDir, snapshotProject, 4, 0);
+      }
+
+      // 3. Overlay latest files directly from room.doc onto snapshotProject
+      const filesMap = room.doc.getMap('files');
+      for (const [relPath, meta] of filesMap.entries()) {
+        if (!relPath || relPath.endsWith('/.gitkeep')) continue;
+        const dest = path.join(snapshotProject, relPath);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        if (meta.type === 'text') {
+          const yText = room.doc.getText(`file:${relPath}`);
+          fs.writeFileSync(dest, yText.toString(), 'utf8');
+        } else if (meta.data) {
+          fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
         }
       }
+
+      // 4. Compile in the snapshotProject folder (which has snapshotParent as ..)
+      const result = await compiler.compile(snapshotProject, mainFile, engine);
+
+      // 5. If compilation produced a PDF, copy PDF and auxiliary synctex back to real compileDir
+      if (result.success && result.pdfPath && fs.existsSync(result.pdfPath)) {
+        const relPdf = path.relative(snapshotProject, result.pdfPath);
+        const destPdf = path.join(compileDir, relPdf);
+        fs.mkdirSync(path.dirname(destPdf), { recursive: true });
+        fs.copyFileSync(result.pdfPath, destPdf);
+        result.pdfPath = destPdf;
+        result.pdfRelativePath = relPdf.split(path.sep).join('/');
+
+        const snapshotSynctex = path.join(snapshotProject, 'build', path.basename(destPdf).replace(/\.pdf$/i, '.synctex.gz'));
+        const directSynctex = result.pdfPath.replace(/\.pdf$/i, '.synctex.gz');
+        const finalSynctex = fs.existsSync(snapshotSynctex) ? snapshotSynctex : (fs.existsSync(directSynctex) ? directSynctex : null);
+        if (finalSynctex) {
+          const destSynctex = destPdf.replace(/\.pdf$/i, '.synctex.gz');
+          try { fs.copyFileSync(finalSynctex, destSynctex); } catch {}
+        }
+
+        const snapshotBuild = path.join(snapshotProject, 'build');
+        if (fs.existsSync(snapshotBuild)) {
+          const destBuild = path.join(compileDir, 'build');
+          fs.mkdirSync(destBuild, { recursive: true });
+          try {
+            for (const f of fs.readdirSync(snapshotBuild)) {
+              fs.copyFileSync(path.join(snapshotBuild, f), path.join(destBuild, f));
+            }
+          } catch {}
+        }
+      }
+
+      room.lastCompileResult = result;
+      return result;
     })();
 
     room.currentCompilePromise = compileTask;
@@ -249,6 +341,13 @@ export function createServer(options = {}) {
       });
     } finally {
       room.currentCompilePromise = null;
+      try {
+        if (fs.existsSync(snapshotBase)) {
+          fs.rmSync(snapshotBase, { recursive: true, force: true });
+        }
+      } catch (cleanupErr) {
+        console.warn('[Server] Notice cleaning compile snapshot:', cleanupErr.message);
+      }
     }
   });
 
