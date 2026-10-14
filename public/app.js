@@ -40,6 +40,7 @@ const state = {
   lastPdfPosition: null,
   expandedFolders: new Set(['sections', 'figures', 'chapters']),
   peerDecorations: new Map(),
+  peerWidgets: new Map(),
   errorDecorations: [],
   mathPreviewEnabled: true,
   vimEnabled: localStorage.getItem('texsync_vim_mode') === 'true',
@@ -1245,10 +1246,16 @@ function renderRemoteCursors() {
   const model = state.editor.getModel();
   if (!model) return;
 
+  if (!state.peerWidgets) state.peerWidgets = new Map();
+  const activeClientIds = new Set();
+
   for (const [clientId, clientState] of states.entries()) {
     if (clientId === state.doc.clientID) continue;
+    activeClientIds.add(clientId);
+
     const cursor = clientState.cursor;
     const oldDecorations = state.peerDecorations.get(clientId) || [];
+    let widget = state.peerWidgets.get(clientId);
 
     if (cursor && cursor.file === state.currentFile && cursor.lineNumber) {
       const newDecorations = state.editor.deltaDecorations(oldDecorations, [
@@ -1261,9 +1268,60 @@ function renderRemoteCursors() {
         }
       ]);
       state.peerDecorations.set(clientId, newDecorations);
-    } else if (oldDecorations.length > 0) {
-      state.editor.deltaDecorations(oldDecorations, []);
-      state.peerDecorations.delete(clientId);
+
+      const userName = clientState.user?.name || 'Collaboratore';
+      const userColor = clientState.user?.color || '#10b981';
+
+      if (!widget) {
+        const domNode = document.createElement('div');
+        domNode.className = 'remote-cursor-label';
+        domNode.textContent = userName;
+        domNode.style.backgroundColor = userColor;
+
+        widget = {
+          getId: () => `remote-cursor-label-${clientId}`,
+          getDomNode: () => domNode,
+          pos: { lineNumber: cursor.lineNumber, column: cursor.column },
+          getPosition() {
+            return {
+              position: this.pos,
+              preference: [
+                window.monaco.editor.ContentWidgetPositionPreference.ABOVE,
+                window.monaco.editor.ContentWidgetPositionPreference.BELOW
+              ]
+            };
+          }
+        };
+        state.editor.addContentWidget(widget);
+        state.peerWidgets.set(clientId, widget);
+      } else {
+        const domNode = widget.getDomNode();
+        if (domNode.textContent !== userName) domNode.textContent = userName;
+        if (domNode.style.backgroundColor !== userColor) domNode.style.backgroundColor = userColor;
+        widget.pos = { lineNumber: cursor.lineNumber, column: cursor.column };
+        state.editor.layoutContentWidget(widget);
+      }
+    } else {
+      if (oldDecorations.length > 0) {
+        state.editor.deltaDecorations(oldDecorations, []);
+        state.peerDecorations.delete(clientId);
+      }
+      if (widget) {
+        state.editor.removeContentWidget(widget);
+        state.peerWidgets.delete(clientId);
+      }
+    }
+  }
+
+  for (const [clientId, widget] of state.peerWidgets.entries()) {
+    if (!activeClientIds.has(clientId)) {
+      state.editor.removeContentWidget(widget);
+      state.peerWidgets.delete(clientId);
+      const decs = state.peerDecorations.get(clientId);
+      if (decs) {
+        state.editor.deltaDecorations(decs, []);
+        state.peerDecorations.delete(clientId);
+      }
     }
   }
 }
