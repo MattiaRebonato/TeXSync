@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
@@ -192,99 +193,40 @@ export function createServer(options = {}) {
       } catch {}
     }
 
-    const snapshotId = `snapshot_${room.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const snapshotBase = path.join(dataDir, '.texsync_snapshots', snapshotId);
-
-    const parentDir = path.dirname(compileDir);
-    const folderName = path.basename(compileDir);
-    const hasParent = parentDir && parentDir !== compileDir && path.dirname(parentDir) !== parentDir;
-
-    const snapshotParent = hasParent ? snapshotBase : snapshotBase;
-    const snapshotProject = hasParent ? path.join(snapshotBase, folderName) : snapshotBase;
-
     const compileTask = (async () => {
-      fs.mkdirSync(snapshotProject, { recursive: true });
-
-      const IGNORED_NAMES = new Set([
-        'build',
-        '.git',
-        '.texsync_snapshots',
-        '.texsync',
-        '.texsync-server',
-        'node_modules',
-        '.vscode',
-        'dist'
-      ]);
-
-      const copyRecursive = (src, dest) => {
-        try {
-          fs.cpSync(src, dest, {
-            recursive: true,
-            filter: (sourcePath) => {
-              const base = path.basename(sourcePath);
-              if (IGNORED_NAMES.has(base)) return false;
-              if (sourcePath.includes('.texsync_snapshots')) return false;
-              return true;
-            }
-          });
-        } catch (copyErr) {
-          console.warn('[Server] Notice copying snapshot files:', copyErr.message);
-        }
-      };
-
-      // 1. Copy entire parent folder if hasParent, otherwise copy compileDir
-      if (hasParent && fs.existsSync(parentDir)) {
-        copyRecursive(parentDir, snapshotBase);
-      } else if (fs.existsSync(compileDir)) {
-        copyRecursive(compileDir, snapshotProject);
-      }
-
-      // 3. Overlay latest files directly from room.doc onto snapshotProject
+      // 1. Ensure all latest in-memory files from room.doc are flushed to disk in compileDir
       const filesMap = room.doc.getMap('files');
       for (const [relPath, meta] of filesMap.entries()) {
         if (!relPath || relPath.endsWith('/.gitkeep')) continue;
-        const dest = path.join(snapshotProject, relPath);
+        const dest = path.join(compileDir, relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         if (meta.type === 'text') {
           const yText = room.doc.getText(`file:${relPath}`);
-          fs.writeFileSync(dest, yText.toString(), 'utf8');
-        } else if (meta.data) {
-          fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
-        }
-      }
-
-      // 4. Compile in the snapshotProject folder (which has snapshotParent as ..)
-      const result = await compiler.compile(snapshotProject, mainFile, engine);
-
-      // 5. If compilation produced a PDF, copy PDF and auxiliary synctex back to real compileDir
-      if (result.success && result.pdfPath && fs.existsSync(result.pdfPath)) {
-        const relPdf = path.relative(snapshotProject, result.pdfPath);
-        const destPdf = path.join(compileDir, relPdf);
-        fs.mkdirSync(path.dirname(destPdf), { recursive: true });
-        fs.copyFileSync(result.pdfPath, destPdf);
-        result.pdfPath = destPdf;
-        result.pdfRelativePath = relPdf.split(path.sep).join('/');
-
-        const snapshotSynctex = path.join(snapshotProject, 'build', path.basename(destPdf).replace(/\.pdf$/i, '.synctex.gz'));
-        const directSynctex = result.pdfPath.replace(/\.pdf$/i, '.synctex.gz');
-        const finalSynctex = fs.existsSync(snapshotSynctex) ? snapshotSynctex : (fs.existsSync(directSynctex) ? directSynctex : null);
-        if (finalSynctex) {
-          const destSynctex = destPdf.replace(/\.pdf$/i, '.synctex.gz');
-          try { fs.copyFileSync(finalSynctex, destSynctex); } catch {}
-        }
-
-        const snapshotBuild = path.join(snapshotProject, 'build');
-        if (fs.existsSync(snapshotBuild)) {
-          const destBuild = path.join(compileDir, 'build');
-          fs.mkdirSync(destBuild, { recursive: true });
-          try {
-            for (const f of fs.readdirSync(snapshotBuild)) {
-              fs.copyFileSync(path.join(snapshotBuild, f), path.join(destBuild, f));
+          const textContent = yText.toString();
+          let needWrite = true;
+          if (fs.existsSync(dest)) {
+            try {
+              if (fs.readFileSync(dest, 'utf8') === textContent) needWrite = false;
+            } catch {}
+          }
+          if (needWrite) {
+            const hash = crypto.createHash('sha256').update(textContent).digest('hex');
+            if (room.syncEngine) {
+              room.syncEngine.suppressedDiskWrites.set(relPath, hash);
+              room.syncEngine.knownHashes.set(relPath, hash);
             }
-          } catch {}
+            fs.writeFileSync(dest, textContent, 'utf8');
+          }
+        } else if (meta.data) {
+          const buf = Buffer.from(meta.data, 'base64');
+          if (!fs.existsSync(dest)) {
+            fs.writeFileSync(dest, buf);
+          }
         }
       }
 
+      // 2. Compile directly in compileDir so all folder paths, parent references, and auxiliary files resolve natively
+      const result = await compiler.compile(compileDir, mainFile, engine);
       room.lastCompileResult = result;
       return result;
     })();
@@ -313,13 +255,6 @@ export function createServer(options = {}) {
       });
     } finally {
       room.currentCompilePromise = null;
-      try {
-        if (fs.existsSync(snapshotBase)) {
-          fs.rmSync(snapshotBase, { recursive: true, force: true });
-        }
-      } catch (cleanupErr) {
-        console.warn('[Server] Notice cleaning compile snapshot:', cleanupErr.message);
-      }
     }
   });
 

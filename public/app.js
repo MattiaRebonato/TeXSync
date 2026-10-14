@@ -1061,18 +1061,20 @@ class RelativeSelection {
 }
 
 function createRelativeSelection(editor, monacoModel, type) {
-  const sel = editor.getSelection();
-  if (sel !== null) {
-    const startPos = sel.getStartPosition();
-    const endPos = sel.getEndPosition();
-    const start = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(startPos));
-    const end = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(endPos));
-    return new RelativeSelection(start, end, sel.getDirection());
+  let sel = editor.getSelection();
+  if (!sel) {
+    const pos = editor.getPosition() || { lineNumber: 1, column: 1 };
+    sel = new window.monaco.Selection(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
   }
-  return null;
+  const startPos = sel.getStartPosition();
+  const endPos = sel.getEndPosition();
+  const start = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(startPos));
+  const end = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(endPos));
+  return new RelativeSelection(start, end, sel.getDirection ? sel.getDirection() : 0);
 }
 
 function createMonacoSelectionFromRelativeSelection(editor, type, relSel, doc) {
+  if (!relSel || !relSel.start || !relSel.end) return null;
   const start = Y.createAbsolutePositionFromRelativePosition(relSel.start, doc);
   const end = Y.createAbsolutePositionFromRelativePosition(relSel.end, doc);
   if (start !== null && end !== null && start.type === type && end.type === type) {
@@ -1085,7 +1087,7 @@ function createMonacoSelectionFromRelativeSelection(editor, type, relSel, doc) {
       startPos.column,
       endPos.lineNumber,
       endPos.column,
-      relSel.direction
+      relSel.direction || 0
     );
   }
   return null;
@@ -1138,30 +1140,49 @@ class MonacoBinding {
     this._ytextObserver = (event, transaction) => {
       if (transaction.origin === this) return;
       this.mux(() => {
+        const edits = [];
         let index = 0;
         event.delta.forEach((op) => {
           if (op.retain !== undefined) {
             index += op.retain;
           } else if (op.insert !== undefined) {
             const pos = this.monacoModel.getPositionAt(index);
-            const range = new window.monaco.Selection(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
+            const range = new window.monaco.Range(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
             const insert = typeof op.insert === 'string' ? op.insert : '';
-            this.monacoModel.applyEdits([{ range, text: insert }]);
+            edits.push({ range, text: insert, forceMoveMarkers: true });
             index += insert.length;
           } else if (op.delete !== undefined) {
             const pos = this.monacoModel.getPositionAt(index);
             const endPos = this.monacoModel.getPositionAt(index + op.delete);
-            const range = new window.monaco.Selection(pos.lineNumber, pos.column, endPos.lineNumber, endPos.column);
-            this.monacoModel.applyEdits([{ range, text: '' }]);
+            const range = new window.monaco.Range(pos.lineNumber, pos.column, endPos.lineNumber, endPos.column);
+            edits.push({ range, text: '', forceMoveMarkers: true });
           }
         });
 
-        this._savedSelections.forEach((rsel, editor) => {
-          const sel = createMonacoSelectionFromRelativeSelection(editor, this.ytext, rsel, this.doc);
-          if (sel !== null) {
-            editor.setSelection(sel);
+        if (edits.length > 0) {
+          let applied = false;
+          this.editors.forEach((editor) => {
+            if (editor.getModel() === this.monacoModel) {
+              const rsel = this._savedSelections.get(editor);
+              let restoredSel = null;
+              if (rsel) {
+                restoredSel = createMonacoSelectionFromRelativeSelection(editor, this.ytext, rsel, this.doc);
+              }
+              if (!restoredSel) {
+                restoredSel = editor.getSelection();
+              }
+              const endCursors = restoredSel ? [restoredSel] : [];
+              editor.executeEdits('yjs-remote', edits, endCursors);
+              if (restoredSel) {
+                editor.setSelection(restoredSel);
+              }
+              applied = true;
+            }
+          });
+          if (!applied) {
+            this.monacoModel.applyEdits(edits);
           }
-        });
+        }
       });
 
       updateStats();
@@ -1188,6 +1209,8 @@ class MonacoBinding {
 
       updateStats();
       updateMathPreview();
+      this.updateAwarenessCursor();
+      renderRemoteCursors();
 
       if (state.autoCompile) {
         if (state.autoCompileTimer) clearTimeout(state.autoCompileTimer);
@@ -1197,41 +1220,57 @@ class MonacoBinding {
 
     this._disposables = [];
     this.editors.forEach((editor) => {
-      const selDisp = editor.onDidChangeCursorSelection(() => {
-        if (editor.getModel() === this.monacoModel && this.awareness) {
-          const sel = editor.getSelection();
-          if (!sel) return;
-          let anchor = this.monacoModel.getOffsetAt(sel.getStartPosition());
-          let head = this.monacoModel.getOffsetAt(sel.getEndPosition());
-          if (sel.getDirection() === window.monaco.SelectionDirection.RTL) {
-            const tmp = anchor;
-            anchor = head;
-            head = tmp;
-          }
-          const relAnchor = Y.createRelativePositionFromTypeIndex(this.ytext, anchor);
-          const relHead = Y.createRelativePositionFromTypeIndex(this.ytext, head);
-
-          const pos = editor.getPosition();
-          this.awareness.setLocalStateField('cursor', {
-            file: this.filePath,
-            lineNumber: pos ? pos.lineNumber : 1,
-            column: pos ? pos.column : 1,
-            relPos: relHead,
-            head: relHead,
-            anchor: relAnchor
-          });
-          this.awareness.setLocalStateField('selection', {
-            file: this.filePath,
-            anchor: relAnchor,
-            head: relHead
-          });
-        }
+      const posDisp = editor.onDidChangeCursorPosition(() => {
+        this.updateAwarenessCursor();
       });
-      this._disposables.push(selDisp);
+      const selDisp = editor.onDidChangeCursorSelection(() => {
+        this.updateAwarenessCursor();
+      });
+      const focusDisp = editor.onDidFocusEditorText(() => {
+        this.updateAwarenessCursor();
+      });
+      this._disposables.push(posDisp, selDisp, focusDisp);
     });
+
+    this.updateAwarenessCursor();
 
     this._disposeHandler = this.monacoModel.onWillDispose(() => {
       this.destroy();
+    });
+  }
+
+  updateAwarenessCursor() {
+    if (!this.awareness) return;
+    this.editors.forEach((editor) => {
+      if (editor.getModel() === this.monacoModel) {
+        const sel = editor.getSelection();
+        const pos = editor.getPosition() || (sel ? sel.getPosition() : { lineNumber: 1, column: 1 });
+        const startPos = sel ? sel.getStartPosition() : pos;
+        const endPos = sel ? sel.getEndPosition() : pos;
+        let anchor = this.monacoModel.getOffsetAt(startPos);
+        let head = this.monacoModel.getOffsetAt(endPos);
+        if (sel && sel.getDirection() === window.monaco.SelectionDirection.RTL) {
+          const tmp = anchor;
+          anchor = head;
+          head = tmp;
+        }
+        const relAnchor = Y.createRelativePositionFromTypeIndex(this.ytext, anchor);
+        const relHead = Y.createRelativePositionFromTypeIndex(this.ytext, head);
+
+        this.awareness.setLocalStateField('cursor', {
+          file: this.filePath,
+          lineNumber: pos.lineNumber,
+          column: pos.column,
+          relPos: relHead,
+          head: relHead,
+          anchor: relAnchor
+        });
+        this.awareness.setLocalStateField('selection', {
+          file: this.filePath,
+          anchor: relAnchor,
+          head: relHead
+        });
+      }
     });
   }
 
