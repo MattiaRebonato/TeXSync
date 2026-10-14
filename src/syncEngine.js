@@ -45,7 +45,6 @@ export class SyncEngine {
     // Track hash and suppression to prevent echo loops
     this.knownHashes = new Map(); // relativePath -> hash
     this.suppressedDiskWrites = new Map(); // relativePath -> hash
-    this.writeDebounceTimers = new Map(); // relativePath -> timeout
     this.observedTexts = new Set(); // set of tracked relativePaths
 
     this.watcher = null;
@@ -433,17 +432,7 @@ export class SyncEngine {
 
       yText.observe((event, transaction) => {
         if (transaction.origin === 'local-disk') return;
-
-        if (this.writeDebounceTimers.has(relativePath)) {
-          clearTimeout(this.writeDebounceTimers.get(relativePath));
-        }
-
-        const timer = setTimeout(() => {
-          this.writeDebounceTimers.delete(relativePath);
-          this.writeTextToDisk(relativePath, yText.toString());
-        }, 50);
-
-        this.writeDebounceTimers.set(relativePath, timer);
+        this.writeTextToDisk(relativePath, yText.toString());
       });
     }
 
@@ -592,7 +581,6 @@ export class SyncEngine {
   async stop() {
     this.isStopping = true;
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
-    for (const timer of this.writeDebounceTimers.values()) clearTimeout(timer);
 
     if (this.watcher) {
       await this.watcher.close();

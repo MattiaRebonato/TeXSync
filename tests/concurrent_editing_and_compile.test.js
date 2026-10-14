@@ -273,4 +273,70 @@ User typed this while pdflatex was running!
       }).not.toThrow();
     }
   });
+
+  it('6. Mutex guard prevents local keystrokes from misaligning saved selection while remote updates accurately remap selection', () => {
+    function createMutex() {
+      let token = true;
+      return (f, g) => {
+        if (token) {
+          token = false;
+          try {
+            f();
+          } finally {
+            token = true;
+          }
+        } else if (g !== undefined) {
+          g();
+        }
+      };
+    }
+
+    const doc = new Y.Doc();
+    const ytext = doc.getText('file:main.tex');
+    ytext.insert(0, 'Hello world from TeXSync!');
+
+    const mux = createMutex();
+    let savedSelection = null;
+    let localSelectionIndex = 11; // After "Hello world"
+
+    // doc.on beforeAllTransactions is guarded by mux
+    doc.on('beforeAllTransactions', () => {
+      mux(() => {
+        // This only executes for external/remote transactions!
+        savedSelection = Y.createRelativePositionFromTypeIndex(ytext, localSelectionIndex);
+      });
+    });
+
+    // 1. Simulate local keystroke: acquired mux, inserts '!'
+    mux(() => {
+      doc.transact(() => {
+        ytext.insert(localSelectionIndex, '!');
+        localSelectionIndex += 1;
+      });
+    });
+
+    // Because it was a local edit guarded by mux, savedSelection must remain null (not overwritten mid-keystroke)
+    expect(savedSelection).toBeNull();
+    expect(localSelectionIndex).toBe(12);
+
+    // 2. Simulate remote edit arriving from another user (not wrapped by local mux)
+    const remoteDoc = new Y.Doc();
+    const remoteText = remoteDoc.getText('file:main.tex');
+    remoteText.insert(0, ytext.toString());
+
+    // Remote user inserts "Prefix: " at position 0
+    remoteText.insert(0, 'Prefix: ');
+    const remoteUpdate = Y.encodeStateAsUpdate(remoteDoc);
+
+    // Apply remote update to doc (triggers beforeAllTransactions without local mux)
+    Y.applyUpdate(doc, remoteUpdate);
+
+    // savedSelection was captured before remote edit at index 12
+    expect(savedSelection).not.toBeNull();
+    const absPos = Y.createAbsolutePositionFromRelativePosition(savedSelection, doc);
+
+    // After "Prefix: " (8 chars) was inserted at 0, local selection MUST shift to 12 + 8 = 20!
+    expect(absPos.index).toBe(20);
+    expect(doc.getText('file:main.tex').toString().slice(0, absPos.index)).toBe('Prefix: Hello world!');
+  });
 });

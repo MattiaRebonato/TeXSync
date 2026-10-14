@@ -205,66 +205,38 @@ export function createServer(options = {}) {
     const compileTask = (async () => {
       fs.mkdirSync(snapshotProject, { recursive: true });
 
-      const copySafe = (src, dest, maxDepth = 2, currentDepth = 0) => {
-        if (currentDepth > maxDepth) return;
-        try {
-          fs.mkdirSync(dest, { recursive: true });
-          const entries = fs.readdirSync(src, { withFileTypes: true });
-          for (const entry of entries) {
-            if (
-              entry.name === 'build' ||
-              entry.name.startsWith('.git') ||
-              entry.name === '.texsync_snapshots' ||
-              entry.name === '.texsync' ||
-              entry.name === '.texsync-server' ||
-              entry.name === 'node_modules' ||
-              entry.name === '.vscode' ||
-              entry.name === 'dist'
-            ) continue;
+      const IGNORED_NAMES = new Set([
+        'build',
+        '.git',
+        '.texsync_snapshots',
+        '.texsync',
+        '.texsync-server',
+        'node_modules',
+        '.vscode',
+        'dist'
+      ]);
 
-            const srcPath = path.join(src, entry.name);
-            const destPath = path.join(dest, entry.name);
-            if (entry.isDirectory()) {
-              copySafe(srcPath, destPath, maxDepth, currentDepth + 1);
-            } else {
-              fs.copyFileSync(srcPath, destPath);
+      const copyRecursive = (src, dest) => {
+        try {
+          fs.cpSync(src, dest, {
+            recursive: true,
+            filter: (sourcePath) => {
+              const base = path.basename(sourcePath);
+              if (IGNORED_NAMES.has(base)) return false;
+              if (sourcePath.includes('.texsync_snapshots')) return false;
+              return true;
             }
-          }
+          });
         } catch (copyErr) {
           console.warn('[Server] Notice copying snapshot files:', copyErr.message);
         }
       };
 
-      // 1. If hasParent: copy parent directory files so \input{../...} references resolve
+      // 1. Copy entire parent folder if hasParent, otherwise copy compileDir
       if (hasParent && fs.existsSync(parentDir)) {
-        try {
-          const parentEntries = fs.readdirSync(parentDir, { withFileTypes: true });
-          for (const entry of parentEntries) {
-            if (entry.name === folderName) continue; // Project folder handled specifically
-            if (
-              entry.name === 'build' ||
-              entry.name.startsWith('.git') ||
-              entry.name === '.texsync_snapshots' ||
-              entry.name === '.texsync' ||
-              entry.name === '.texsync-server' ||
-              entry.name === 'node_modules'
-            ) continue;
-            const srcPath = path.join(parentDir, entry.name);
-            const destPath = path.join(snapshotParent, entry.name);
-            if (entry.isDirectory()) {
-              copySafe(srcPath, destPath, 2, 0);
-            } else {
-              fs.copyFileSync(srcPath, destPath);
-            }
-          }
-        } catch (parentErr) {
-          console.warn('[Server] Notice copying parent snapshot files:', parentErr.message);
-        }
-      }
-
-      // 2. Copy current project directory files
-      if (fs.existsSync(compileDir)) {
-        copySafe(compileDir, snapshotProject, 4, 0);
+        copyRecursive(parentDir, snapshotBase);
+      } else if (fs.existsSync(compileDir)) {
+        copyRecursive(compileDir, snapshotProject);
       }
 
       // 3. Overlay latest files directly from room.doc onto snapshotProject
