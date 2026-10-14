@@ -151,7 +151,7 @@ export function createServer(options = {}) {
     res.status(400).json({ error: 'roomName and projectDir are required' });
   });
 
-  // Trigger LaTeX compilation
+  // Trigger LaTeX compilation on an isolated snapshot
   app.post('/api/compile/:roomName', async (req, res) => {
     const roomName = req.params.roomName;
     const room = getOrCreateRoom(roomName);
@@ -166,38 +166,87 @@ export function createServer(options = {}) {
       }
     }
 
-    // Ensure all Yjs documents and assets are synced to compileDir before running compiler
+    const snapshotId = `snapshot_${room.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const snapshotDir = path.join(dataDir, '.texsync_snapshots', snapshotId);
+    fs.mkdirSync(snapshotDir, { recursive: true });
+
     try {
+      // 1. Copy non-build base files and assets from physical directory (if available)
+      if (compileDir && fs.existsSync(compileDir)) {
+        const copyDirRecursive = (src, dest) => {
+          fs.mkdirSync(dest, { recursive: true });
+          const entries = fs.readdirSync(src, { withFileTypes: true });
+          for (const entry of entries) {
+            if (entry.name === 'build' || entry.name.startsWith('.git') || entry.name === '.texsync_snapshots' || entry.name === 'node_modules') continue;
+            const srcPath = path.join(src, entry.name);
+            const destPath = path.join(dest, entry.name);
+            if (entry.isDirectory()) {
+              copyDirRecursive(srcPath, destPath);
+            } else {
+              fs.copyFileSync(srcPath, destPath);
+            }
+          }
+        };
+        try {
+          copyDirRecursive(compileDir, snapshotDir);
+        } catch (copyErr) {
+          console.warn('[Server] Notice copying base files to compile snapshot:', copyErr.message);
+        }
+      }
+
+      // 2. Overlay frozen snapshot of all Yjs files directly from room.doc
       const filesMap = room.doc.getMap('files');
       for (const [relPath, meta] of filesMap.entries()) {
         if (!relPath || relPath.endsWith('/.gitkeep')) continue;
-        const dest = path.join(compileDir, relPath);
+        const dest = path.join(snapshotDir, relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
 
         if (meta.type === 'text') {
           const yText = room.doc.getText(`file:${relPath}`);
-          const currentContent = yText.toString();
-          if (!fs.existsSync(dest) || fs.readFileSync(dest, 'utf8') !== currentContent) {
-            fs.writeFileSync(dest, currentContent, 'utf8');
-          }
+          fs.writeFileSync(dest, yText.toString(), 'utf8');
         } else if (meta.data) {
-          if (!fs.existsSync(dest)) {
-            fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
-          }
+          fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
         }
       }
-    } catch (syncErr) {
-      console.warn('[Server] Notice syncing Yjs files to disk before compile:', syncErr.message);
-    }
 
-    try {
+      // 3. Compile against the isolated snapshot directory
       const mainFile = req.body?.mainFile || room.mainFile || null;
       const engine = req.body?.engine || room.compilerEngine || 'latexmk';
 
       if (mainFile) room.mainFile = mainFile;
       if (engine) room.compilerEngine = engine;
 
-      const result = await compiler.compile(compileDir, mainFile, engine);
+      const result = await compiler.compile(snapshotDir, mainFile, engine);
+
+      // 4. If compilation produced a PDF, copy PDF and auxiliary synctex back to compileDir
+      if (result.success && result.pdfPath && fs.existsSync(result.pdfPath)) {
+        const relPdf = path.relative(snapshotDir, result.pdfPath);
+        const destPdf = path.join(compileDir, relPdf);
+        fs.mkdirSync(path.dirname(destPdf), { recursive: true });
+        fs.copyFileSync(result.pdfPath, destPdf);
+        result.pdfPath = destPdf;
+
+        const snapshotSynctex = path.join(snapshotDir, 'build', path.basename(destPdf).replace(/\.pdf$/i, '.synctex.gz'));
+        const directSynctex = result.pdfPath.replace(/\.pdf$/i, '.synctex.gz');
+        const finalSynctex = fs.existsSync(snapshotSynctex) ? snapshotSynctex : (fs.existsSync(directSynctex) ? directSynctex : null);
+        if (finalSynctex) {
+          const destSynctex = destPdf.replace(/\.pdf$/i, '.synctex.gz');
+          try { fs.copyFileSync(finalSynctex, destSynctex); } catch {}
+        }
+
+        // Copy build/ directory to compileDir/build for synctex support
+        const snapshotBuild = path.join(snapshotDir, 'build');
+        if (fs.existsSync(snapshotBuild)) {
+          const destBuild = path.join(compileDir, 'build');
+          fs.mkdirSync(destBuild, { recursive: true });
+          try {
+            for (const f of fs.readdirSync(snapshotBuild)) {
+              fs.copyFileSync(path.join(snapshotBuild, f), path.join(destBuild, f));
+            }
+          } catch {}
+        }
+      }
+
       room.lastCompileResult = result;
 
       res.json({
@@ -218,6 +267,15 @@ export function createServer(options = {}) {
         logs: err.stack || err.message,
         pdfUrl: null
       });
+    } finally {
+      // 5. Clean up the isolated snapshot folder without touching the active workspace
+      try {
+        if (fs.existsSync(snapshotDir)) {
+          fs.rmSync(snapshotDir, { recursive: true, force: true });
+        }
+      } catch (cleanupErr) {
+        console.warn('[Server] Notice cleaning compile snapshot:', cleanupErr.message);
+      }
     }
   });
 

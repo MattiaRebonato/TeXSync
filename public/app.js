@@ -847,24 +847,37 @@ function initMonaco() {
       }
     });
 
-    state.editor.onDidChangeModelContent(() => {
+    state.editor.onDidChangeModelContent((event) => {
       if (state.isApplyingRemote) return;
-      const newText = state.editor.getValue();
       const yText = state.doc.getText(`file:${state.currentFile}`);
-      const oldText = yText.toString();
 
-      if (newText !== oldText) {
-        const diffs = dmp.diff_main(oldText, newText);
-        dmp.diff_cleanupSemantic(diffs);
-
-        let index = 0;
+      if (event && event.changes && event.changes.length > 0) {
+        // Sort descending by rangeOffset so earlier offsets remain valid across multi-cursor/batch edits
+        const sorted = [...event.changes].sort((a, b) => b.rangeOffset - a.rangeOffset);
         state.doc.transact(() => {
-          for (const [op, str] of diffs) {
-            if (op === 0) index += str.length;
-            else if (op === -1) yText.delete(index, str.length);
-            else if (op === 1) { yText.insert(index, str); index += str.length; }
+          for (const change of sorted) {
+            if (change.rangeLength > 0) {
+              yText.delete(change.rangeOffset, change.rangeLength);
+            }
+            if (change.text && change.text.length > 0) {
+              yText.insert(change.rangeOffset, change.text);
+            }
           }
         }, 'web-monaco');
+      } else {
+        const newText = state.editor.getValue();
+        const oldText = yText.toString();
+        if (newText !== oldText) {
+          const diffs = dmp.diff_main(oldText, newText);
+          let index = 0;
+          state.doc.transact(() => {
+            for (const [op, str] of diffs) {
+              if (op === 0) index += str.length;
+              else if (op === -1) yText.delete(index, str.length);
+              else if (op === 1) { yText.insert(index, str); index += str.length; }
+            }
+          }, 'web-monaco');
+        }
       }
 
       updateStats();
@@ -874,6 +887,10 @@ function initMonaco() {
         if (state.autoCompileTimer) clearTimeout(state.autoCompileTimer);
         state.autoCompileTimer = setTimeout(() => triggerCompile(false), 2000);
       }
+    });
+
+    state.editor.onDidScrollChange(() => {
+      renderRemoteCursors();
     });
 
     state.editor.onDidChangeCursorPosition((e) => {
@@ -1267,10 +1284,27 @@ function renderRemoteCursors() {
     const oldDecorations = state.peerDecorations.get(clientId) || [];
     let widget = state.peerWidgets.get(clientId);
 
-    if (cursor && cursor.file === state.currentFile && cursor.lineNumber) {
+    if (cursor && cursor.file === state.currentFile && (cursor.lineNumber || cursor.relPos || cursor.head)) {
+      let line = cursor.lineNumber || 1;
+      let col = cursor.column || 1;
+
+      // Dynamically resolve relative position against updated Yjs doc
+      const relPos = cursor.relPos || cursor.head || cursor.anchor;
+      const yText = state.doc.getText(`file:${state.currentFile}`);
+      if (relPos && yText) {
+        try {
+          const absPos = Y.createAbsolutePositionFromRelativePosition(relPos, state.doc);
+          if (absPos && absPos.type === yText) {
+            const p = model.getPositionAt(absPos.index);
+            line = p.lineNumber;
+            col = p.column;
+          }
+        } catch {}
+      }
+
       const newDecorations = state.editor.deltaDecorations(oldDecorations, [
         {
-          range: new window.monaco.Range(cursor.lineNumber, cursor.column, cursor.lineNumber, cursor.column),
+          range: new window.monaco.Range(line, col, line, col),
           options: {
             className: 'yRemoteSelectionHead',
             hoverMessage: { value: `**${clientState.user?.name || 'Collaboratore'}**` }
@@ -1291,14 +1325,29 @@ function renderRemoteCursors() {
         widget = {
           getId: () => `remote-cursor-label-${clientId}`,
           getDomNode: () => domNode,
-          pos: { lineNumber: cursor.lineNumber, column: cursor.column },
+          pos: { lineNumber: line, column: col },
           getPosition() {
+            let isNearTop = this.pos.lineNumber <= 1;
+            try {
+              const visibleRanges = state.editor.getVisibleRanges();
+              if (visibleRanges && visibleRanges.length > 0) {
+                if (this.pos.lineNumber <= visibleRanges[0].startLineNumber) {
+                  isNearTop = true;
+                }
+              }
+            } catch {}
+
             return {
               position: this.pos,
-              preference: [
-                window.monaco.editor.ContentWidgetPositionPreference.ABOVE,
-                window.monaco.editor.ContentWidgetPositionPreference.BELOW
-              ]
+              preference: isNearTop
+                ? [
+                    window.monaco.editor.ContentWidgetPositionPreference.BELOW,
+                    window.monaco.editor.ContentWidgetPositionPreference.ABOVE
+                  ]
+                : [
+                    window.monaco.editor.ContentWidgetPositionPreference.ABOVE,
+                    window.monaco.editor.ContentWidgetPositionPreference.BELOW
+                  ]
             };
           }
         };
@@ -1308,7 +1357,7 @@ function renderRemoteCursors() {
         const domNode = widget.getDomNode();
         if (domNode.textContent !== userName) domNode.textContent = userName;
         if (domNode.style.backgroundColor !== userColor) domNode.style.backgroundColor = userColor;
-        widget.pos = { lineNumber: cursor.lineNumber, column: cursor.column };
+        widget.pos = { lineNumber: line, column: col };
         state.editor.layoutContentWidget(widget);
       }
     } else {
@@ -2112,6 +2161,36 @@ function selectFile(filePath) {
   }
 }
 
+function deltaToEdits(delta) {
+  const edits = [];
+  let origIndex = 0;
+  for (let i = 0; i < delta.length; i++) {
+    const op = delta[i];
+    if (op.retain !== undefined) {
+      origIndex += op.retain;
+    } else if (op.delete !== undefined) {
+      let delCount = op.delete;
+      let insText = '';
+      if (i + 1 < delta.length && delta[i + 1].insert !== undefined) {
+        insText = typeof delta[i + 1].insert === 'string' ? delta[i + 1].insert : '';
+        i++;
+      }
+      edits.push({ startOffset: origIndex, endOffset: origIndex + delCount, text: insText });
+      origIndex += delCount;
+    } else if (op.insert !== undefined) {
+      let insText = typeof op.insert === 'string' ? op.insert : '';
+      let delCount = 0;
+      if (i + 1 < delta.length && delta[i + 1].delete !== undefined) {
+        delCount = delta[i + 1].delete;
+        i++;
+      }
+      edits.push({ startOffset: origIndex, endOffset: origIndex + delCount, text: insText });
+      origIndex += delCount;
+    }
+  }
+  return edits;
+}
+
 function loadFileIntoEditor(filePath) {
   if (!state.editor) return;
   const yText = state.doc.getText(`file:${filePath}`);
@@ -2119,17 +2198,81 @@ function loadFileIntoEditor(filePath) {
   state.editor.setValue(yText.toString() || '% File vuoto');
   state.isApplyingRemote = false;
 
-  yText.observe((event, transaction) => {
+  // Unbind previous observer if any
+  if (state.currentFileObserver && state.currentObservedText) {
+    try {
+      state.currentObservedText.unobserve(state.currentFileObserver);
+    } catch {}
+  }
+
+  const observer = (event, transaction) => {
     if (transaction.origin === 'web-monaco') return;
     if (state.currentFile !== filePath) return;
+    if (!state.editor) return;
+
     state.isApplyingRemote = true;
-    const pos = state.editor.getPosition();
-    state.editor.setValue(yText.toString());
-    if (pos) state.editor.setPosition(pos);
-    state.isApplyingRemote = false;
+    try {
+      const model = state.editor.getModel();
+      if (!model) return;
+
+      // 1. Save local cursor relative position
+      let relPos = null;
+      const localPos = state.editor.getPosition();
+      if (localPos) {
+        try {
+          const offset = model.getOffsetAt(localPos);
+          relPos = Y.createRelativePositionFromTypeIndex(yText, offset);
+        } catch {}
+      }
+
+      // 2. Convert Yjs delta to targeted Monaco edits
+      if (event.delta && event.delta.length > 0) {
+        const rawEdits = deltaToEdits(event.delta);
+        const monacoEdits = rawEdits.map((edit) => {
+          const startPos = model.getPositionAt(edit.startOffset);
+          const endPos = model.getPositionAt(edit.endOffset);
+          return {
+            range: new window.monaco.Range(startPos.lineNumber, startPos.column, endPos.lineNumber, endPos.column),
+            text: edit.text,
+            forceMoveMarkers: true
+          };
+        });
+
+        if (monacoEdits.length > 0) {
+          state.editor.executeEdits('yjs-remote', monacoEdits);
+        }
+      }
+
+      // 3. Failsafe: if text diverged, sync full string
+      const expectedText = yText.toString();
+      if (model.getValue() !== expectedText) {
+        state.editor.setValue(expectedText);
+      }
+
+      // 4. Restore local cursor using relative position
+      if (relPos) {
+        try {
+          const absPos = Y.createAbsolutePositionFromRelativePosition(relPos, state.doc);
+          if (absPos && absPos.type === yText) {
+            const restoredPos = model.getPositionAt(absPos.index);
+            state.editor.setPosition(restoredPos);
+          }
+        } catch {}
+      }
+
+      // 5. Realign remote cursors
+      renderRemoteCursors();
+    } finally {
+      state.isApplyingRemote = false;
+    }
+
     updateStats();
     updateMathPreview();
-  });
+  };
+
+  yText.observe(observer);
+  state.currentFileObserver = observer;
+  state.currentObservedText = yText;
 
   updateStats();
   updateMathPreview();
@@ -4581,6 +4724,7 @@ if (selectTopbarCompiler) {
 // Menu Drawer & Quick Settings Gear Toggle
 const openDrawer = () => {
   populateMainDocSelects();
+  if (drawerEditorFontSize) drawerEditorFontSize.value = String(state.editorFontSize);
   if (menuDrawer) menuDrawer.classList.remove('hidden');
   if (drawerOverlay) drawerOverlay.classList.remove('hidden');
 };
@@ -5347,7 +5491,10 @@ window.addEventListener('resize', () => {
     if (sb) sb.classList.remove('mobile-open');
     if (sidebarBackdrop) sidebarBackdrop.classList.add('hidden');
   }
-  if (state.editor) state.editor.layout();
+  if (state.editor) {
+    state.editor.layout();
+    renderRemoteCursors();
+  }
 });
 
 // Vim Mode Support Implementation

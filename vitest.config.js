@@ -4,7 +4,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    testTimeout: 15000,
-    hookTimeout: 15000
+    include: ['tests/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
+    exclude: ['**/node_modules/**', '**/test_temp/**'],
+    testTimeout: 20000,
+    hookTimeout: 20000
   }
 });

@@ -1,28 +1,53 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
 import WebSocket from 'ws';
+
+const PORT = 19995;
+const TEST_DIR = path.resolve('tests/tmp_fontsize_server');
 
 async function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 describe('Editor Text Size Setting Tests', () => {
+  let serverInstance;
+
+  beforeAll(async () => {
+    fs.mkdirSync(TEST_DIR, { recursive: true });
+    const { createServer } = await import('../src/server.js');
+    const started = createServer({ port: PORT, dataDir: TEST_DIR, projectDir: TEST_DIR });
+    serverInstance = started.server;
+    await new Promise((r) => serverInstance.listen(PORT, r));
+  });
+
+  afterAll(async () => {
+    if (serverInstance) {
+      await new Promise((r) => serverInstance.close(r));
+    }
+    if (fs.existsSync(TEST_DIR)) {
+      try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch {}
+    }
+  });
+
   it('applies font size on the fly, persists to localStorage, preserves across reload, and realigns remote cursors', async () => {
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
     const chrome = spawn(chromePath, [
       '--headless=new',
-      '--remote-debugging-port=9222',
+      '--remote-debugging-port=9224',
+      '--user-data-dir=C:\\Project\\overleaf simulator\\test_temp\\chrome_data_font',
       '--disable-gpu',
       '--no-first-run',
       '--no-default-browser-check',
-      'http://localhost:1234?room=test_fontsize_room'
+      `http://localhost:${PORT}?room=test_fontsize_room`
     ]);
 
     try {
       let versionData = null;
       for (let i = 0; i < 20; i++) {
         try {
-          const res = await fetch('http://127.0.0.1:9222/json/list');
+          const res = await fetch('http://127.0.0.1:9224/json/list');
           const list = await res.json();
           const pageTarget = list.find(t => t.type === 'page' && t.webSocketDebuggerUrl);
           if (pageTarget) {
@@ -58,7 +83,7 @@ describe('Editor Text Size Setting Tests', () => {
       await sendCdp('Runtime.enable');
       await sendCdp('Page.enable');
 
-      await sendCdp('Page.navigate', { url: 'http://localhost:1234?room=test_fontsize_room' });
+      await sendCdp('Page.navigate', { url: `http://localhost:${PORT}?room=test_fontsize_room` });
       await wait(4000);
 
       // 1. Initial state verification: select element exists, options match 12,14,16,18,20,24, default is 14

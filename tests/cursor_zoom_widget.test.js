@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
@@ -7,14 +9,36 @@ import { Awareness } from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import { sendSyncStep1, handleMessage } from '../src/protocol.js';
 
+const PORT = 19994;
+const TEST_DIR = path.resolve('tests/tmp_zoom_server');
+
 async function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 describe('Remote Cursor Label and Zoom Resilience Tests', () => {
+  let serverInstance;
+
+  beforeAll(async () => {
+    fs.mkdirSync(TEST_DIR, { recursive: true });
+    const { createServer } = await import('../src/server.js');
+    const started = createServer({ port: PORT, dataDir: TEST_DIR, projectDir: TEST_DIR });
+    serverInstance = started.server;
+    await new Promise((r) => serverInstance.listen(PORT, r));
+  });
+
+  afterAll(async () => {
+    if (serverInstance) {
+      await new Promise((r) => serverInstance.close(r));
+    }
+    if (fs.existsSync(TEST_DIR)) {
+      try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch {}
+    }
+  });
+
   it('remote cursor label is visible, non-clipped on line 1, and resilient across zoom levels (80%, 100%, 125%, 150%)', async () => {
     // 1. Connect simulated Peer B with cursor on line 1
-    const peerBWs = new WebSocket('ws://localhost:1234/test_zoom_room');
+    const peerBWs = new WebSocket(`ws://localhost:${PORT}/test_zoom_room`);
     const peerBDoc = new Y.Doc();
     const peerBAwareness = new Awareness(peerBDoc);
 
@@ -48,18 +72,19 @@ describe('Remote Cursor Label and Zoom Resilience Tests', () => {
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
     const chrome = spawn(chromePath, [
       '--headless=new',
-      '--remote-debugging-port=9222',
+      '--remote-debugging-port=9223',
+      '--user-data-dir=C:\\Project\\overleaf simulator\\test_temp\\chrome_data_zoom',
       '--disable-gpu',
       '--no-first-run',
       '--no-default-browser-check',
-      'http://localhost:1234?room=test_zoom_room'
+      `http://localhost:${PORT}?room=test_zoom_room`
     ]);
 
     try {
       let versionData = null;
       for (let i = 0; i < 20; i++) {
         try {
-          const res = await fetch('http://127.0.0.1:9222/json/list');
+          const res = await fetch('http://127.0.0.1:9223/json/list');
           const list = await res.json();
           const pageTarget = list.find(t => t.type === 'page' && t.webSocketDebuggerUrl);
           if (pageTarget) {
@@ -95,7 +120,7 @@ describe('Remote Cursor Label and Zoom Resilience Tests', () => {
       await sendCdp('Runtime.enable');
       await sendCdp('Page.enable');
 
-      await sendCdp('Page.navigate', { url: 'http://localhost:1234?room=test_zoom_room' });
+      await sendCdp('Page.navigate', { url: `http://localhost:${PORT}?room=test_zoom_room` });
       await wait(4500);
 
       const evalResult = await sendCdp('Runtime.evaluate', {

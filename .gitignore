@@ -12,3 +12,4 @@ tests/tmp_*
 *.synctex.gz
 *.toc
 *.pdf
+test_temp/
