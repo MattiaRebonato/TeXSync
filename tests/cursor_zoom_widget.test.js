@@ -9,7 +9,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import { sendSyncStep1, handleMessage } from '../src/protocol.js';
 
-const PORT = 19994;
+const PORT = 19997;
 const TEST_DIR = path.resolve('tests/tmp_zoom_server');
 
 async function wait(ms) {

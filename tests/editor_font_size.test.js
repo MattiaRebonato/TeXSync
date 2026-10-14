@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import WebSocket from 'ws';
 
-const PORT = 19995;
+const PORT = 19998;
 const TEST_DIR = path.resolve('tests/tmp_fontsize_server');
 
 async function wait(ms) {
