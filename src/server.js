@@ -65,6 +65,9 @@ class Room {
 
   addClient(ws) {
     this.clients.add(ws);
+    ws.on('error', (err) => {
+      console.warn(`[Server] Room '${this.name}' client WebSocket error:`, err.message);
+    });
     const controlledIds = new Set();
 
     const awarenessTracker = ({ added, updated }, origin) => {
@@ -151,7 +154,7 @@ export function createServer(options = {}) {
     res.status(400).json({ error: 'roomName and projectDir are required' });
   });
 
-  // Trigger LaTeX compilation on an isolated snapshot
+  // Trigger LaTeX compilation directly in project directory with concurrency lock
   app.post('/api/compile/:roomName', async (req, res) => {
     const roomName = req.params.roomName;
     const room = getOrCreateRoom(roomName);
@@ -166,89 +169,66 @@ export function createServer(options = {}) {
       }
     }
 
-    const snapshotId = `snapshot_${room.name}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const snapshotDir = path.join(dataDir, '.texsync_snapshots', snapshotId);
-    fs.mkdirSync(snapshotDir, { recursive: true });
+    const mainFile = req.body?.mainFile || room.mainFile || null;
+    const engine = req.body?.engine || room.compilerEngine || 'latexmk';
+
+    if (mainFile) room.mainFile = mainFile;
+    if (engine) room.compilerEngine = engine;
+
+    // If a compilation is already in flight for this room, await it
+    if (room.currentCompilePromise) {
+      try {
+        const sharedResult = await room.currentCompilePromise;
+        return res.json({
+          success: sharedResult.success,
+          compiledFile: sharedResult.compiledFile,
+          pdfLocation: sharedResult.pdfRelativePath,
+          durationMs: sharedResult.durationMs,
+          errors: sharedResult.errors,
+          warnings: sharedResult.warnings,
+          logs: sharedResult.logs,
+          pdfUrl: sharedResult.success ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+        });
+      } catch {}
+    }
+
+    const compileTask = (async () => {
+      // 1. Ensure latest state from room.doc is written to compileDir
+      if (room.syncEngine) {
+        room.syncEngine.flushAllFromDoc();
+        room.syncEngine.pause();
+      } else {
+        const filesMap = room.doc.getMap('files');
+        for (const [relPath, meta] of filesMap.entries()) {
+          if (!relPath || relPath.endsWith('/.gitkeep')) continue;
+          const dest = path.join(compileDir, relPath);
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          if (meta.type === 'text') {
+            const yText = room.doc.getText(`file:${relPath}`);
+            fs.writeFileSync(dest, yText.toString(), 'utf8');
+          } else if (meta.data) {
+            fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
+          }
+        }
+      }
+
+      room.isCompiling = true;
+      try {
+        const result = await compiler.compile(compileDir, mainFile, engine);
+        room.lastCompileResult = result;
+        return result;
+      } finally {
+        room.isCompiling = false;
+        if (room.syncEngine) {
+          room.syncEngine.resume();
+        }
+      }
+    })();
+
+    room.currentCompilePromise = compileTask;
 
     try {
-      // 1. Copy non-build base files and assets from physical directory (if available)
-      if (compileDir && fs.existsSync(compileDir)) {
-        const copyDirRecursive = (src, dest) => {
-          fs.mkdirSync(dest, { recursive: true });
-          const entries = fs.readdirSync(src, { withFileTypes: true });
-          for (const entry of entries) {
-            if (entry.name === 'build' || entry.name.startsWith('.git') || entry.name === '.texsync_snapshots' || entry.name === 'node_modules') continue;
-            const srcPath = path.join(src, entry.name);
-            const destPath = path.join(dest, entry.name);
-            if (entry.isDirectory()) {
-              copyDirRecursive(srcPath, destPath);
-            } else {
-              fs.copyFileSync(srcPath, destPath);
-            }
-          }
-        };
-        try {
-          copyDirRecursive(compileDir, snapshotDir);
-        } catch (copyErr) {
-          console.warn('[Server] Notice copying base files to compile snapshot:', copyErr.message);
-        }
-      }
-
-      // 2. Overlay frozen snapshot of all Yjs files directly from room.doc
-      const filesMap = room.doc.getMap('files');
-      for (const [relPath, meta] of filesMap.entries()) {
-        if (!relPath || relPath.endsWith('/.gitkeep')) continue;
-        const dest = path.join(snapshotDir, relPath);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-
-        if (meta.type === 'text') {
-          const yText = room.doc.getText(`file:${relPath}`);
-          fs.writeFileSync(dest, yText.toString(), 'utf8');
-        } else if (meta.data) {
-          fs.writeFileSync(dest, Buffer.from(meta.data, 'base64'));
-        }
-      }
-
-      // 3. Compile against the isolated snapshot directory
-      const mainFile = req.body?.mainFile || room.mainFile || null;
-      const engine = req.body?.engine || room.compilerEngine || 'latexmk';
-
-      if (mainFile) room.mainFile = mainFile;
-      if (engine) room.compilerEngine = engine;
-
-      const result = await compiler.compile(snapshotDir, mainFile, engine);
-
-      // 4. If compilation produced a PDF, copy PDF and auxiliary synctex back to compileDir
-      if (result.success && result.pdfPath && fs.existsSync(result.pdfPath)) {
-        const relPdf = path.relative(snapshotDir, result.pdfPath);
-        const destPdf = path.join(compileDir, relPdf);
-        fs.mkdirSync(path.dirname(destPdf), { recursive: true });
-        fs.copyFileSync(result.pdfPath, destPdf);
-        result.pdfPath = destPdf;
-
-        const snapshotSynctex = path.join(snapshotDir, 'build', path.basename(destPdf).replace(/\.pdf$/i, '.synctex.gz'));
-        const directSynctex = result.pdfPath.replace(/\.pdf$/i, '.synctex.gz');
-        const finalSynctex = fs.existsSync(snapshotSynctex) ? snapshotSynctex : (fs.existsSync(directSynctex) ? directSynctex : null);
-        if (finalSynctex) {
-          const destSynctex = destPdf.replace(/\.pdf$/i, '.synctex.gz');
-          try { fs.copyFileSync(finalSynctex, destSynctex); } catch {}
-        }
-
-        // Copy build/ directory to compileDir/build for synctex support
-        const snapshotBuild = path.join(snapshotDir, 'build');
-        if (fs.existsSync(snapshotBuild)) {
-          const destBuild = path.join(compileDir, 'build');
-          fs.mkdirSync(destBuild, { recursive: true });
-          try {
-            for (const f of fs.readdirSync(snapshotBuild)) {
-              fs.copyFileSync(path.join(snapshotBuild, f), path.join(destBuild, f));
-            }
-          } catch {}
-        }
-      }
-
-      room.lastCompileResult = result;
-
+      const result = await compileTask;
       res.json({
         success: result.success,
         compiledFile: result.compiledFile,
@@ -262,20 +242,13 @@ export function createServer(options = {}) {
     } catch (err) {
       res.status(500).json({
         success: false,
-        errors: [{ line: null, message: err.message, file: 'main.tex' }],
+        errors: [{ line: null, message: err.message, file: mainFile || 'main.tex' }],
         warnings: [],
         logs: err.stack || err.message,
         pdfUrl: null
       });
     } finally {
-      // 5. Clean up the isolated snapshot folder without touching the active workspace
-      try {
-        if (fs.existsSync(snapshotDir)) {
-          fs.rmSync(snapshotDir, { recursive: true, force: true });
-        }
-      } catch (cleanupErr) {
-        console.warn('[Server] Notice cleaning compile snapshot:', cleanupErr.message);
-      }
+      room.currentCompilePromise = null;
     }
   });
 
@@ -1182,16 +1155,30 @@ export function createServer(options = {}) {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 200 * 1024 * 1024 });
 
-  server.on('upgrade', (request, socket, head) => {
-    const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
-    const parts = pathname.split('/').filter(Boolean);
-    const roomName = parts.length > 0 ? parts[parts.length - 1] : 'default';
+  wss.on('error', (err) => {
+    console.error('[Server] WebSocketServer error:', err.message);
+  });
 
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      const room = getOrCreateRoom(roomName);
-      room.addClient(ws);
-      console.log(`[Server] Peer connected to room: '${roomName}' (Total in room: ${room.clients.size})`);
+  server.on('upgrade', (request, socket, head) => {
+    socket.on('error', (err) => {
+      console.warn('[Server] Socket error during upgrade:', err.message);
     });
+
+    try {
+      // Use fixed base URL to avoid crashes from malformed or IPv6 Host headers from other devices
+      const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+      const parts = pathname.split('/').filter(Boolean);
+      const roomName = parts.length > 0 ? decodeURIComponent(parts[parts.length - 1]) : 'default';
+
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        const room = getOrCreateRoom(roomName);
+        room.addClient(ws);
+        console.log(`[Server] Peer connected to room: '${roomName}' (Total in room: ${room.clients.size})`);
+      });
+    } catch (err) {
+      console.error('[Server] Upgrade handling error:', err.message);
+      try { socket.destroy(); } catch {}
+    }
   });
 
   return {
@@ -1245,3 +1232,10 @@ if (process.argv[1] && (process.argv[1].endsWith('server.js') || process.argv[1]
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
+
+process.on('uncaughtException', (err) => {
+  console.error('[Server] Uncaught exception:', err?.message || err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Unhandled rejection:', reason?.message || reason);
+});

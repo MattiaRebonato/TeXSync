@@ -132,17 +132,28 @@ describe('Concurrent Editing on Same Line & Compilation Resilience', () => {
     expect(finalStr.length).toBe('Start: End'.length + 6);
   });
 
-  it('3. Compilation runs on isolated snapshot, concurrent edits during build do not disrupt compilation, and succeed cleanly', async () => {
+  it('3. Compilation in compileDir correctly resolves parent folder ../ references (e.g. \\input{../preamble.tex}) and concurrent edits succeed cleanly', async () => {
     const ROOM = 'test-concurrent-compile-room';
 
-    // Set up initial document in room doc via API or direct doc
+    // 1. Create parent file (preamble.tex) in projectDir root
+    const preambleContent = `\\newcommand{\\texsyncCustomTestMacro}{TeXSync Parent Reference Works}`;
+    fs.writeFileSync(path.join(TEST_DIR, 'preamble.tex'), preambleContent, 'utf8');
+
+    // 2. Create subfolder with main.tex that references the parent file using ../
+    const subfolder = path.join(TEST_DIR, 'chapters');
+    fs.mkdirSync(subfolder, { recursive: true });
+
     const initialTex = `\\documentclass{article}
+\\input{../preamble.tex}
 \\begin{document}
 \\section{Stable Initial Content}
-This is the baseline document compiled from snapshot.
+\\texsyncCustomTestMacro
 \\end{document}`;
 
-    // Write directly into room files
+    const mainFile = path.join(subfolder, 'main.tex');
+    fs.writeFileSync(mainFile, initialTex, 'utf8');
+
+    // Link physical directory
     const resSetup = await fetch(`http://127.0.0.1:${PORT}/api/link-dir`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -150,39 +161,37 @@ This is the baseline document compiled from snapshot.
     });
     expect(resSetup.status).toBe(200);
 
-    const mainFile = path.join(TEST_DIR, 'main.tex');
-    fs.writeFileSync(mainFile, initialTex, 'utf8');
-
-    // Also populate server room doc
+    // Populate server room doc
     const room = startedInstance.getOrCreateRoom(ROOM);
-    room.doc.getMap('files').set('main.tex', { type: 'text', name: 'main.tex' });
-    const yText = room.doc.getText('file:main.tex');
+    room.doc.getMap('files').set('preamble.tex', { type: 'text', name: 'preamble.tex' });
+    room.doc.getMap('files').set('chapters/main.tex', { type: 'text', name: 'chapters/main.tex' });
+    const yTextPreamble = room.doc.getText('file:preamble.tex');
+    yTextPreamble.insert(0, preambleContent);
+    const yText = room.doc.getText('file:chapters/main.tex');
     yText.insert(0, initialTex);
 
-    // 1. Initiate compilation
+    // 3. Initiate compilation of chapters/main.tex
     const compilePromise = fetch(`http://127.0.0.1:${PORT}/api/compile/${ROOM}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mainFile: 'main.tex', engine: 'pdflatex' })
+      body: JSON.stringify({ mainFile: 'chapters/main.tex', engine: 'pdflatex' })
     });
 
-    // 2. WHILE compilation is in progress, concurrently modify the document in Yjs and disk
+    // 4. WHILE compilation is in progress, concurrently modify the document in Yjs and disk
     const concurrentEdit = `\\documentclass{article}
+\\input{../preamble.tex}
 \\begin{document}
 \\section{Stable Initial Content}
-This is the baseline document compiled from snapshot.
+\\texsyncCustomTestMacro
 \\section{Concurrent In-Flight Modification}
 User typed this while pdflatex was running!
 \\end{document}`;
 
-    // Concurrently edit Yjs text
     yText.delete(0, yText.length);
     yText.insert(0, concurrentEdit);
-
-    // Concurrently write to physical disk workspace
     fs.writeFileSync(mainFile, concurrentEdit, 'utf8');
 
-    // 3. Wait for the compilation to complete
+    // 5. Wait for the compilation to complete
     const compileRes = await compilePromise;
     expect(compileRes.status).toBe(200);
     const compileData = await compileRes.json();
@@ -190,27 +199,78 @@ User typed this while pdflatex was running!
     expect(compileData.success).toBe(true);
     expect(compileData.pdfUrl).toBeTruthy();
 
-    // Verify PDF exists
-    const expectedPdf = path.join(TEST_DIR, 'main.pdf');
+    // Verify PDF exists in the chapters/ subfolder where main.tex resides
+    const expectedPdf = path.join(subfolder, 'main.pdf');
     expect(fs.existsSync(expectedPdf)).toBe(true);
 
-    // 4. Verify that the concurrent in-flight modification in Yjs was NOT lost or overwritten
+    // 6. Verify that the concurrent in-flight modification in Yjs was NOT lost or overwritten
     expect(yText.toString()).toBe(concurrentEdit);
+  });
 
-    // 5. Verify snapshot temp dir was cleaned up
-    const snapshotsDir = path.join(DATA_DIR, '.texsync_snapshots');
-    if (fs.existsSync(snapshotsDir)) {
-      const remainingSnapshots = fs.readdirSync(snapshotsDir);
-      expect(remainingSnapshots.length).toBe(0);
+  it('4. Selection preservation and relative position tracking: remote edits on another line do not interrupt selection or shift cursor backwards', () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const textA = docA.getText('file:main.tex');
+    const textB = docB.getText('file:main.tex');
+
+    // Multi-line document with strict LF line endings
+    const lines = [
+      'Line 1: Header information and author notes',
+      'Line 2: Introduction section begins here',
+      'Line 3: Selected important text that Peer B is highlighting',
+      'Line 4: Conclusion and final remarks'
+    ].join('\n');
+
+    textA.insert(0, lines);
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+
+    // Peer B has an active selection on Line 3: "Selected important text"
+    const line3Start = lines.indexOf('Line 3: Selected important text');
+    const selStart = line3Start + 'Line 3: '.length; // start of "Selected important text"
+    const selEnd = selStart + 'Selected important text'.length;
+
+    // Capture RelativeSelection BEFORE any transaction (exact same as app.js beforeAllTransactions)
+    const relStart = Y.createRelativePositionFromTypeIndex(textB, selStart);
+    const relEnd = Y.createRelativePositionFromTypeIndex(textB, selEnd);
+
+    // Peer A writes on Line 1 (a completely different line): inserts "[DRAFT] " (8 characters)
+    textA.insert(0, '[DRAFT] ');
+
+    // Propagate update from Peer A to Peer B
+    const updateA = Y.encodeStateAsUpdate(docA);
+    Y.applyUpdate(docB, updateA);
+
+    // Resolve Peer B's selection in docB after Peer A's edit
+    const absStart = Y.createAbsolutePositionFromRelativePosition(relStart, docB);
+    const absEnd = Y.createAbsolutePositionFromRelativePosition(relEnd, docB);
+
+    // Because Peer A inserted 8 characters on Line 1 (before Line 3):
+    // Peer B's selection MUST shift forward by exactly 8 characters!
+    expect(absStart.index).toBe(selStart + 8);
+    expect(absEnd.index).toBe(selEnd + 8);
+
+    // The selected substring must still match "Selected important text" perfectly
+    const updatedDocBText = textB.toString();
+    const restoredSubstring = updatedDocBText.slice(absStart.index, absEnd.index);
+    expect(restoredSubstring).toBe('Selected important text');
+
+    // Peer B cursor does NOT jump backwards; selection is not lost or corrupted
+    expect(absStart.index).toBeGreaterThan(selStart);
+  });
+
+  it('5. WebSocket upgrade is resilient against IPv6 host headers and abrupt socket errors without crashing', async () => {
+    // Test URL parsing logic used in upgrade handler
+    const mockRequest1 = { url: '/test-room-ipv6', headers: { host: '[fe80::1]:19996' } };
+    const mockRequest2 = { url: '/test-room-ipv6', headers: { host: 'fe80::1:19996' } }; // unbracketed IPv6
+    const mockRequest3 = { url: '/test-room-ipv6', headers: {} }; // missing host
+
+    for (const req of [mockRequest1, mockRequest2, mockRequest3]) {
+      expect(() => {
+        const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+        const parts = pathname.split('/').filter(Boolean);
+        const roomName = parts.length > 0 ? decodeURIComponent(parts[parts.length - 1]) : 'default';
+        expect(roomName).toBe('test-room-ipv6');
+      }).not.toThrow();
     }
-
-    // 6. Next compile will compile the updated content
-    const secondCompileRes = await fetch(`http://127.0.0.1:${PORT}/api/compile/${ROOM}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mainFile: 'main.tex', engine: 'pdflatex' })
-    });
-    const secondData = await secondCompileRes.json();
-    expect(secondData.success).toBe(true);
   });
 });

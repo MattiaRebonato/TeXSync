@@ -610,6 +610,11 @@ function initMonaco() {
       bracketPairColorization: { enabled: true }
     });
 
+    const initialModel = state.editor.getModel();
+    if (initialModel) {
+      initialModel.setEOL(window.monaco.editor.EndOfLineSequence.LF);
+    }
+
     const editorDomNode = state.editor.getDomNode();
     if (editorDomNode) {
       editorDomNode.addEventListener('paste', handleGlobalPaste, true);
@@ -918,6 +923,31 @@ function initMonaco() {
       updateMathPreview();
     });
 
+    state.editor.onDidChangeCursorSelection(() => {
+      const sel = state.editor.getSelection();
+      if (!sel) return;
+      const model = state.editor.getModel();
+      const yText = state.doc.getText(`file:${state.currentFile}`);
+      if (!model || !yText) return;
+
+      const startOffset = model.getOffsetAt(sel.getStartPosition());
+      const endOffset = model.getOffsetAt(sel.getEndPosition());
+      let anchor = startOffset;
+      let head = endOffset;
+      if (sel.getDirection() === window.monaco.SelectionDirection.RTL) {
+        anchor = endOffset;
+        head = startOffset;
+      }
+      const relAnchor = Y.createRelativePositionFromTypeIndex(yText, anchor);
+      const relHead = Y.createRelativePositionFromTypeIndex(yText, head);
+
+      state.awareness.setLocalStateField('selection', {
+        file: state.currentFile,
+        anchor: relAnchor,
+        head: relHead
+      });
+    });
+
     const available = Array.from(state.filesMap.keys()).filter((k) => k.endsWith('.tex'));
     if (available.length > 0 && !state.filesMap.has(state.currentFile)) {
       state.currentFile = available[0];
@@ -1089,10 +1119,59 @@ function connectRelay() {
   };
 }
 
+class RelativeSelection {
+  constructor(start, end, direction) {
+    this.start = start;
+    this.end = end;
+    this.direction = direction;
+  }
+}
+
+function createRelativeSelection(editor, monacoModel, type) {
+  const sel = editor.getSelection();
+  if (sel !== null) {
+    const startPos = sel.getStartPosition();
+    const endPos = sel.getEndPosition();
+    const start = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(startPos));
+    const end = Y.createRelativePositionFromTypeIndex(type, monacoModel.getOffsetAt(endPos));
+    return new RelativeSelection(start, end, sel.getDirection());
+  }
+  return null;
+}
+
+function createMonacoSelectionFromRelativeSelection(editor, type, relSel, doc) {
+  const start = Y.createAbsolutePositionFromRelativePosition(relSel.start, doc);
+  const end = Y.createAbsolutePositionFromRelativePosition(relSel.end, doc);
+  if (start !== null && end !== null && start.type === type && end.type === type) {
+    const model = editor.getModel();
+    if (!model) return null;
+    const startPos = model.getPositionAt(start.index);
+    const endPos = model.getPositionAt(end.index);
+    return window.monaco.Selection.createWithDirection(
+      startPos.lineNumber,
+      startPos.column,
+      endPos.lineNumber,
+      endPos.column,
+      relSel.direction
+    );
+  }
+  return null;
+}
+
 let relayListenersAttached = false;
 function initRelayDocListeners() {
   if (relayListenersAttached) return;
   relayListenersAttached = true;
+
+  state.doc.on('beforeAllTransactions', () => {
+    if (state.isApplyingRemote) return;
+    if (!state.editor || !window.monaco) return;
+    const model = state.editor.getModel();
+    const yText = state.doc.getText(`file:${state.currentFile}`);
+    if (model && yText) {
+      state._savedSelection = createRelativeSelection(state.editor, model, yText);
+    }
+  });
 
   state.doc.on('update', (update, origin) => {
     if (state.ws && origin !== state.ws && state.ws.readyState === WebSocket.OPEN) {
@@ -1321,15 +1400,36 @@ function renderRemoteCursors() {
         } catch {}
       }
 
-      const newDecorations = state.editor.deltaDecorations(oldDecorations, [
-        {
-          range: new window.monaco.Range(line, col, line, col),
-          options: {
-            className: 'yRemoteSelectionHead',
-            hoverMessage: { value: `**${clientState.user?.name || 'Collaboratore'}**` }
+      const decsList = [];
+      const userSel = clientState.selection;
+      if (userSel && userSel.anchor && userSel.head && yText) {
+        try {
+          const anchorAbs = Y.createAbsolutePositionFromRelativePosition(userSel.anchor, state.doc);
+          const headAbs = Y.createAbsolutePositionFromRelativePosition(userSel.head, state.doc);
+          if (anchorAbs !== null && headAbs !== null && anchorAbs.type === yText && headAbs.type === yText && anchorAbs.index !== headAbs.index) {
+            const startIdx = Math.min(anchorAbs.index, headAbs.index);
+            const endIdx = Math.max(anchorAbs.index, headAbs.index);
+            const startPos = model.getPositionAt(startIdx);
+            const endPos = model.getPositionAt(endIdx);
+            decsList.push({
+              range: new window.monaco.Range(startPos.lineNumber, startPos.column, endPos.lineNumber, endPos.column),
+              options: {
+                className: 'yRemoteSelection'
+              }
+            });
           }
+        } catch {}
+      }
+
+      decsList.push({
+        range: new window.monaco.Range(line, col, line, col),
+        options: {
+          className: 'yRemoteSelectionHead',
+          hoverMessage: { value: `**${clientState.user?.name || 'Collaboratore'}**` }
         }
-      ]);
+      });
+
+      const newDecorations = state.editor.deltaDecorations(oldDecorations, decsList);
       state.peerDecorations.set(clientId, newDecorations);
 
       const userName = clientState.user?.name || 'Collaboratore';
@@ -2213,8 +2313,16 @@ function deltaToEdits(delta) {
 function loadFileIntoEditor(filePath) {
   if (!state.editor) return;
   const yText = state.doc.getText(`file:${filePath}`);
+  const model = state.editor.getModel();
+  if (model) {
+    model.setEOL(window.monaco.editor.EndOfLineSequence.LF);
+  }
+
   state.isApplyingRemote = true;
   state.editor.setValue(yText.toString() || '% File vuoto');
+  if (model) {
+    model.setEOL(window.monaco.editor.EndOfLineSequence.LF);
+  }
   state.isApplyingRemote = false;
 
   // Unbind previous observer if any
@@ -2234,33 +2342,48 @@ function loadFileIntoEditor(filePath) {
       const model = state.editor.getModel();
       if (!model) return;
 
-      // 1. Convert Yjs delta to targeted Monaco edits
+      // 1. Apply Yjs deltas using model.applyEdits
       if (event.delta && event.delta.length > 0) {
-        const rawEdits = deltaToEdits(event.delta);
-        const monacoEdits = rawEdits.map((edit) => {
-          const startPos = model.getPositionAt(edit.startOffset);
-          const endPos = model.getPositionAt(edit.endOffset);
-          return {
-            range: new window.monaco.Range(startPos.lineNumber, startPos.column, endPos.lineNumber, endPos.column),
-            text: edit.text,
-            forceMoveMarkers: true
-          };
+        let index = 0;
+        event.delta.forEach((op) => {
+          if (op.retain !== undefined) {
+            index += op.retain;
+          } else if (op.insert !== undefined) {
+            const pos = model.getPositionAt(index);
+            const range = new window.monaco.Selection(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
+            const insert = typeof op.insert === 'string' ? op.insert : '';
+            model.applyEdits([{ range, text: insert }]);
+            index += insert.length;
+          } else if (op.delete !== undefined) {
+            const pos = model.getPositionAt(index);
+            const endPos = model.getPositionAt(index + op.delete);
+            const range = new window.monaco.Selection(pos.lineNumber, pos.column, endPos.lineNumber, endPos.column);
+            model.applyEdits([{ range, text: '' }]);
+          }
         });
+      }
 
-        if (monacoEdits.length > 0) {
-          state.editor.executeEdits('yjs-remote', monacoEdits);
+      // 2. Restore local cursor & selection cleanly from RelativeSelection
+      if (state._savedSelection) {
+        const restoredSel = createMonacoSelectionFromRelativeSelection(state.editor, yText, state._savedSelection, state.doc);
+        if (restoredSel !== null) {
+          state.editor.setSelection(restoredSel);
         }
       }
 
-      // 2. Failsafe: if text diverged, sync full string while preserving selection
+      // 3. Failsafe if text completely diverged (e.g. offline resync), using LF comparison
       const expectedText = yText.toString();
-      if (model.getValue() !== expectedText) {
-        const sel = state.editor.getSelection();
+      const currentVal = model.getValue(window.monaco.editor.EndOfLinePreference.LF);
+      if (currentVal !== expectedText) {
         state.editor.setValue(expectedText);
-        if (sel) state.editor.setSelection(sel);
+        model.setEOL(window.monaco.editor.EndOfLineSequence.LF);
+        if (state._savedSelection) {
+          const restoredSel = createMonacoSelectionFromRelativeSelection(state.editor, yText, state._savedSelection, state.doc);
+          if (restoredSel !== null) state.editor.setSelection(restoredSel);
+        }
       }
 
-      // 3. Update status bar cursor coordinates & realign remote cursors
+      // 4. Update status bar cursor coordinates & realign remote cursors
       const curPos = state.editor.getPosition();
       if (curPos && sbCursor) {
         sbCursor.textContent = `Ln ${curPos.lineNumber}, Col ${curPos.column}`;

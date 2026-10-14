@@ -64,6 +64,9 @@ async function main() {
     userName
   });
   await engine.start();
+  if (room) {
+    room.syncEngine = engine;
+  }
 
   // 3. Optional Git sync
   let gitSync = null;
@@ -106,4 +109,11 @@ async function main() {
 main().catch((err) => {
   console.error('[TeXSync] Fatal error:', err);
   process.exit(1);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[TeXSync] Uncaught exception:', err?.message || err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[TeXSync] Unhandled rejection:', reason?.message || reason);
 });
