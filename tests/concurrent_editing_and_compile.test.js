@@ -321,8 +321,8 @@ User typed this while pdflatex was running!
 
     // 2. Simulate remote edit arriving from another user (not wrapped by local mux)
     const remoteDoc = new Y.Doc();
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(doc));
     const remoteText = remoteDoc.getText('file:main.tex');
-    remoteText.insert(0, ytext.toString());
 
     // Remote user inserts "Prefix: " at position 0
     remoteText.insert(0, 'Prefix: ');
