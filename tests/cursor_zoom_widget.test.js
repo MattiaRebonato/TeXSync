@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 import WebSocket from 'ws';
+import * as Y from 'yjs';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import { Awareness } from 'y-protocols/awareness';
+import * as encoding from 'lib0/encoding';
+import { sendSyncStep1, handleMessage } from '../src/protocol.js';
 
 async function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -8,6 +13,38 @@ async function wait(ms) {
 
 describe('Remote Cursor Label and Zoom Resilience Tests', () => {
   it('remote cursor label is visible, non-clipped on line 1, and resilient across zoom levels (80%, 100%, 125%, 150%)', async () => {
+    // 1. Connect simulated Peer B with cursor on line 1
+    const peerBWs = new WebSocket('ws://localhost:1234/test_zoom_room');
+    const peerBDoc = new Y.Doc();
+    const peerBAwareness = new Awareness(peerBDoc);
+
+    await new Promise((resolve, reject) => {
+      peerBWs.once('open', resolve);
+      peerBWs.once('error', reject);
+    });
+
+    sendSyncStep1(peerBWs, peerBDoc);
+    peerBAwareness.setLocalState({
+      user: { name: 'Bob Remote', color: '#ef4444' },
+      cursor: { file: 'main.tex', lineNumber: 1, column: 5 }
+    });
+
+    const sendPeerBAwareness = () => {
+      if (peerBWs.readyState !== 1) return;
+      const aEncoder = encoding.createEncoder();
+      encoding.writeVarUint(aEncoder, 1);
+      encoding.writeVarUint8Array(
+        aEncoder,
+        awarenessProtocol.encodeAwarenessUpdate(peerBAwareness, [peerBDoc.clientID])
+      );
+      peerBWs.send(encoding.toUint8Array(aEncoder));
+    };
+
+    sendPeerBAwareness();
+    const peerBInterval = setInterval(sendPeerBAwareness, 2000);
+    peerBWs.on('message', (data) => handleMessage(peerBWs, peerBDoc, peerBAwareness, data));
+
+    // 2. Launch headless Chrome to load the room and inspect DOM
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
     const chrome = spawn(chromePath, [
       '--headless=new',
@@ -138,6 +175,8 @@ describe('Remote Cursor Label and Zoom Resilience Tests', () => {
         expect(zoom.labelWidth).toBeGreaterThan(30);
       }
     } finally {
+      clearInterval(peerBInterval);
+      peerBWs.close();
       chrome.kill();
     }
   }, 25000);

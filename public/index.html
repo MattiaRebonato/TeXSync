@@ -439,6 +439,24 @@
       <div class="drawer-group">
         <h4 class="drawer-group-title">EDITOR & DIGITAZIONE</h4>
         <div class="drawer-field">
+          <label for="drawer-editor-font-size">
+            <strong>Dimensione Testo Editor:</strong>
+          </label>
+          <div class="custom-select-wrapper">
+            <select id="drawer-editor-font-size" class="drawer-select compiler-select-styled">
+              <option value="12">12px (Piccolo)</option>
+              <option value="14" selected>14px (Predefinito)</option>
+              <option value="16">16px (Medio)</option>
+              <option value="18">18px (Grande)</option>
+              <option value="20">20px (Molto grande)</option>
+              <option value="24">24px (Massimo)</option>
+            </select>
+            <span class="custom-select-caret">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+          </div>
+        </div>
+        <div class="drawer-field">
           <label class="drawer-checkbox-label">
             <input type="checkbox" id="drawer-chk-vim">
             <span><strong>Attiva Modalità Vim (Keybindings Vim)</strong></span>

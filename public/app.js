@@ -42,6 +42,15 @@ const state = {
   peerDecorations: new Map(),
   peerWidgets: new Map(),
   errorDecorations: [],
+  editorFontSize: (() => {
+    try {
+      const saved = localStorage.getItem('texsync_editor_font_size');
+      const parsed = parseInt(saved, 10);
+      return [12, 14, 16, 18, 20, 24].includes(parsed) ? parsed : 14;
+    } catch {
+      return 14;
+    }
+  })(),
   mathPreviewEnabled: true,
   vimEnabled: localStorage.getItem('texsync_vim_mode') === 'true',
   vimMode: null,
@@ -134,6 +143,7 @@ const drawerMainFile = document.getElementById('drawer-main-file');
 const drawerCompilerEngine = document.getElementById('drawer-compiler-engine');
 const drawerChkAutocompile = document.getElementById('drawer-chk-autocompile');
 const drawerChkVim = document.getElementById('drawer-chk-vim');
+const drawerEditorFontSize = document.getElementById('drawer-editor-font-size');
 const drawerRoomName = document.getElementById('drawer-room-name');
 const drawerFileCount = document.getElementById('drawer-file-count');
 const drawerBtnPdf = document.getElementById('drawer-btn-pdf');
@@ -579,7 +589,7 @@ function initMonaco() {
       language: 'latex',
       theme: 'latex-overleaf-pro',
       automaticLayout: true,
-      fontSize: 14,
+      fontSize: state.editorFontSize,
       fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
       fontLigatures: true,
       cursorBlinking: 'smooth',
@@ -5454,6 +5464,25 @@ if (drawerChkVim) {
       disableVimMode();
       showToast('Modalità Vim Disattivata');
     }
+  });
+}
+
+if (drawerEditorFontSize) {
+  drawerEditorFontSize.value = String(state.editorFontSize);
+  drawerEditorFontSize.addEventListener('change', (e) => {
+    const newSize = parseInt(e.target.value, 10) || 14;
+    state.editorFontSize = newSize;
+    if (state.editor) {
+      state.editor.updateOptions({ fontSize: newSize });
+      state.editor.layout();
+      renderRemoteCursors();
+    }
+    try {
+      localStorage.setItem('texsync_editor_font_size', String(newSize));
+    } catch (err) {
+      console.warn('[Settings] localStorage non disponibile:', err);
+    }
+    showToast(`Dimensione testo editor impostata a ${newSize}px`);
   });
 }
 
