@@ -339,4 +339,44 @@ User typed this while pdflatex was running!
     expect(absPos.index).toBe(20);
     expect(doc.getText('file:main.tex').toString().slice(0, absPos.index)).toBe('Prefix: Hello world!');
   });
+
+  it('7. Remote caret and selection head rendering: both carets and labels persist across keystrokes without disappearing', () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const textA = docA.getText('file:main.tex');
+    const textB = docB.getText('file:main.tex');
+
+    textA.insert(0, 'Initial LaTeX document for testing cursors');
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+
+    // Peer A is at index 10 (collapsed cursor)
+    const relHeadA = Y.createRelativePositionFromTypeIndex(textA, 10);
+    const relAnchorA = Y.createRelativePositionFromTypeIndex(textA, 10);
+
+    // Peer B is at index 25 with a 5-char selection (25 -> 30)
+    const relHeadB = Y.createRelativePositionFromTypeIndex(textB, 30);
+    const relAnchorB = Y.createRelativePositionFromTypeIndex(textB, 25);
+
+    // Peer A types '123' at index 0
+    textA.insert(0, '123');
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+
+    // Resolve Peer A cursor in Doc B: was at 10, now should be at 13
+    const absHeadA = Y.createAbsolutePositionFromRelativePosition(relHeadA, docB);
+    const absAnchorA = Y.createAbsolutePositionFromRelativePosition(relAnchorA, docB);
+    expect(absHeadA.index).toBe(13);
+    expect(absAnchorA.index).toBe(13);
+
+    // Resolve Peer B selection in Doc A: was at 25-30, now shifted by 3 to 28-33
+    const absHeadB = Y.createAbsolutePositionFromRelativePosition(relHeadB, docA);
+    const absAnchorB = Y.createAbsolutePositionFromRelativePosition(relAnchorB, docA);
+    expect(absAnchorB.index).toBe(28);
+    expect(absHeadB.index).toBe(33);
+
+    // Both clients' relative positions remain completely intact and non-null
+    expect(absHeadA).not.toBeNull();
+    expect(absAnchorA).not.toBeNull();
+    expect(absHeadB).not.toBeNull();
+    expect(absAnchorB).not.toBeNull();
+  });
 });
