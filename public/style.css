@@ -2302,6 +2302,15 @@ body {
   z-index: 40;
 }
 
+.yRemoteSelectionHead::after {
+  position: absolute;
+  content: ' ';
+  border-left: 2px solid #10b981;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+}
+
 .remote-cursor-label {
   position: absolute;
   font-size: 10px;

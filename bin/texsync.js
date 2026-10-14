@@ -46,7 +46,7 @@ async function main() {
   console.log('======================================================\n');
 
   // 1. Start Relay + Compiler + Web Server
-  const serverInstance = createServer({ port });
+  const serverInstance = createServer({ port, projectDir });
   await serverInstance.start();
 
   // Link physical directory to room for instant compiling and disk authority

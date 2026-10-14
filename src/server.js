@@ -180,6 +180,7 @@ export function createServer(options = {}) {
     if (room.currentCompilePromise) {
       try {
         const sharedResult = await room.currentCompilePromise;
+        const hasPdf = (sharedResult.pdfPath && fs.existsSync(sharedResult.pdfPath)) || sharedResult.success;
         return res.json({
           success: sharedResult.success,
           compiledFile: sharedResult.compiledFile,
@@ -188,7 +189,7 @@ export function createServer(options = {}) {
           errors: sharedResult.errors,
           warnings: sharedResult.warnings,
           logs: sharedResult.logs,
-          pdfUrl: sharedResult.success ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+          pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
         });
       } catch {}
     }
@@ -235,6 +236,7 @@ export function createServer(options = {}) {
 
     try {
       const result = await compileTask;
+      const hasPdf = (result.pdfPath && fs.existsSync(result.pdfPath)) || result.success;
       res.json({
         success: result.success,
         compiledFile: result.compiledFile,
@@ -243,7 +245,7 @@ export function createServer(options = {}) {
         errors: result.errors,
         warnings: result.warnings,
         logs: result.logs,
-        pdfUrl: result.success ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+        pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
       });
     } catch (err) {
       res.status(500).json({

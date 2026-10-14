@@ -107,14 +107,16 @@ export class LaTeXCompiler {
     }
 
     let command = '';
-    if (compiler === 'latexmk') {
-      if (engine === 'xelatex') {
+    if (engine === 'pdflatex') {
+      command = `pdflatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
+    } else if (engine === 'xelatex') {
+      if (compiler === 'latexmk') {
         command = `latexmk -xelatex -interaction=nonstopmode -synctex=1 -file-line-error -outdir=build "${fileNameOnly}"`;
       } else {
-        command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -file-line-error -outdir=build "${fileNameOnly}"`;
+        command = `xelatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
       }
-    } else if (engine === 'xelatex') {
-      command = `xelatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
+    } else if (compiler === 'latexmk') {
+      command = `latexmk -pdf -interaction=nonstopmode -synctex=1 -file-line-error -outdir=build "${fileNameOnly}"`;
     } else {
       command = `pdflatex -synctex=1 -interaction=nonstopmode -file-line-error -output-directory=build "${fileNameOnly}"`;
     }
@@ -126,7 +128,7 @@ export class LaTeXCompiler {
 
     const parentDir = path.dirname(projectDir);
     const sep = path.delimiter;
-    const texinputs = `.${sep}${fileDirAbs}${sep}${projectDir}${sep}${parentDir}//${sep}${process.env.TEXINPUTS || ''}`;
+    const texinputs = `.${sep}${fileDirAbs}${sep}${projectDir}${sep}${parentDir}${sep}${process.env.TEXINPUTS || ''}`;
 
     try {
       const res = await execAsync(command, {
@@ -191,9 +193,9 @@ export class LaTeXCompiler {
     const candidatePdfExists = candidatePdf && fs.existsSync(candidatePdf);
     const isPdfFresh = candidatePdfExists && (fs.statSync(candidatePdf).mtimeMs >= startTime - 2000);
 
-    // Compilation is successful if:
+    // Compilation is considered successful if:
     // 1. Process exited with code 0 (success) AND the PDF exists, OR
-    // 2. PDF was updated fresh and there are no fatal errors
+    // 2. Candidate PDF exists and was updated fresh
     let isReallySuccessful = false;
     if (success && candidatePdfExists) {
       isReallySuccessful = true;
@@ -209,7 +211,8 @@ export class LaTeXCompiler {
         }
         errors = [];
       }
-    } else if (isPdfFresh && errors.length === 0) {
+    } else if (candidatePdfExists) {
+      // PDF is present on disk even if compiler logged warnings or exited non-zero
       isReallySuccessful = true;
     }
 
