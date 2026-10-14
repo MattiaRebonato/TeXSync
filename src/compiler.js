@@ -124,8 +124,16 @@ export class LaTeXCompiler {
     let stderr = '';
     let success = false;
 
+    const parentDir = path.dirname(projectDir);
+    const sep = path.delimiter;
+    const texinputs = `.${sep}${fileDirAbs}${sep}${projectDir}${sep}${parentDir}//${sep}${process.env.TEXINPUTS || ''}`;
+
     try {
-      const res = await execAsync(command, { cwd: fileDirAbs, timeout: 60000 });
+      const res = await execAsync(command, {
+        cwd: fileDirAbs,
+        timeout: 60000,
+        env: { ...process.env, TEXINPUTS: texinputs }
+      });
       stdout = res.stdout || '';
       stderr = res.stderr || '';
       success = true;

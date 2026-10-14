@@ -16,7 +16,13 @@ export function sendSyncStep1(ws, doc) {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_SYNC);
   syncProtocol.writeSyncStep1(encoder, doc);
-  ws.send(encoding.toUint8Array(encoder));
+  try {
+    ws.send(encoding.toUint8Array(encoder), (err) => {
+      if (err) console.warn('[protocol] sendSyncStep1 error:', err.message);
+    });
+  } catch (err) {
+    console.warn('[protocol] sendSyncStep1 error:', err.message);
+  }
 }
 
 /**
@@ -34,7 +40,13 @@ export function handleMessage(conn, doc, awareness, message) {
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
         syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
         if (encoding.length(encoder) > 1 && conn.readyState === 1) {
-          conn.send(encoding.toUint8Array(encoder));
+          try {
+            conn.send(encoding.toUint8Array(encoder), (err) => {
+              if (err) console.warn('[protocol] readSyncMessage response error:', err.message);
+            });
+          } catch (err) {
+            console.warn('[protocol] readSyncMessage response error:', err.message);
+          }
         }
         break;
       }
@@ -76,7 +88,13 @@ export function setupConnection(ws, doc, awareness = null) {
       )
     );
     if (ws.readyState === 1) {
-      ws.send(encoding.toUint8Array(encoder));
+      try {
+        ws.send(encoding.toUint8Array(encoder), (err) => {
+          if (err) console.warn('[protocol] initial awareness send error:', err.message);
+        });
+      } catch (err) {
+        console.warn('[protocol] initial awareness send error:', err.message);
+      }
     }
   }
 
@@ -86,7 +104,13 @@ export function setupConnection(ws, doc, awareness = null) {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
-      ws.send(encoding.toUint8Array(encoder));
+      try {
+        ws.send(encoding.toUint8Array(encoder), (err) => {
+          if (err) console.warn('[protocol] doc update send error:', err.message);
+        });
+      } catch (err) {
+        console.warn('[protocol] doc update send error:', err.message);
+      }
     }
   };
   doc.on('update', docUpdateHandler);
@@ -103,7 +127,13 @@ export function setupConnection(ws, doc, awareness = null) {
           encoder,
           awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients)
         );
-        ws.send(encoding.toUint8Array(encoder));
+        try {
+          ws.send(encoding.toUint8Array(encoder), (err) => {
+            if (err) console.warn('[protocol] awareness update send error:', err.message);
+          });
+        } catch (err) {
+          console.warn('[protocol] awareness update send error:', err.message);
+        }
       }
     };
     awareness.on('update', awarenessUpdateHandler);

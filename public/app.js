@@ -1078,36 +1078,55 @@ function connectRelay() {
     }
   };
 
+  ws.onerror = (err) => {
+    console.warn('[Yjs] WebSocket connection error:', err);
+  };
+
   ws.onclose = () => {
     syncIndicator.className = 'sync-badge syncing';
     syncIndicator.querySelector('.text').textContent = 'Riconnessione...';
     setTimeout(connectRelay, 3000);
   };
+}
+
+let relayListenersAttached = false;
+function initRelayDocListeners() {
+  if (relayListenersAttached) return;
+  relayListenersAttached = true;
 
   state.doc.on('update', (update, origin) => {
-    if (origin !== ws && ws.readyState === WebSocket.OPEN) {
+    if (state.ws && origin !== state.ws && state.ws.readyState === WebSocket.OPEN) {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, 0);
       syncProtocol.writeUpdate(encoder, update);
-      ws.send(encoding.toUint8Array(encoder));
+      try {
+        state.ws.send(encoding.toUint8Array(encoder));
+      } catch (err) {
+        console.warn('[Yjs] Error sending doc update:', err);
+      }
     }
   });
 
   state.awareness.on('update', ({ added, updated, removed }, origin) => {
     const changedClients = added.concat(updated).concat(removed);
-    if (origin !== ws && ws.readyState === WebSocket.OPEN) {
+    if (state.ws && origin !== state.ws && state.ws.readyState === WebSocket.OPEN) {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, 1);
       encoding.writeVarUint8Array(
         encoder,
         awarenessProtocol.encodeAwarenessUpdate(state.awareness, changedClients)
       );
-      ws.send(encoding.toUint8Array(encoder));
+      try {
+        state.ws.send(encoding.toUint8Array(encoder));
+      } catch (err) {
+        console.warn('[Yjs] Error sending awareness update:', err);
+      }
     }
     updateCollaboratorsUI();
     renderRemoteCursors();
   });
 }
+initRelayDocListeners();
 
 function updateCollaboratorsUI() {
   collaboratorAvatars.innerHTML = '';
@@ -2215,17 +2234,7 @@ function loadFileIntoEditor(filePath) {
       const model = state.editor.getModel();
       if (!model) return;
 
-      // 1. Save local cursor relative position
-      let relPos = null;
-      const localPos = state.editor.getPosition();
-      if (localPos) {
-        try {
-          const offset = model.getOffsetAt(localPos);
-          relPos = Y.createRelativePositionFromTypeIndex(yText, offset);
-        } catch {}
-      }
-
-      // 2. Convert Yjs delta to targeted Monaco edits
+      // 1. Convert Yjs delta to targeted Monaco edits
       if (event.delta && event.delta.length > 0) {
         const rawEdits = deltaToEdits(event.delta);
         const monacoEdits = rawEdits.map((edit) => {
@@ -2243,24 +2252,19 @@ function loadFileIntoEditor(filePath) {
         }
       }
 
-      // 3. Failsafe: if text diverged, sync full string
+      // 2. Failsafe: if text diverged, sync full string while preserving selection
       const expectedText = yText.toString();
       if (model.getValue() !== expectedText) {
+        const sel = state.editor.getSelection();
         state.editor.setValue(expectedText);
+        if (sel) state.editor.setSelection(sel);
       }
 
-      // 4. Restore local cursor using relative position
-      if (relPos) {
-        try {
-          const absPos = Y.createAbsolutePositionFromRelativePosition(relPos, state.doc);
-          if (absPos && absPos.type === yText) {
-            const restoredPos = model.getPositionAt(absPos.index);
-            state.editor.setPosition(restoredPos);
-          }
-        } catch {}
+      // 3. Update status bar cursor coordinates & realign remote cursors
+      const curPos = state.editor.getPosition();
+      if (curPos && sbCursor) {
+        sbCursor.textContent = `Ln ${curPos.lineNumber}, Col ${curPos.column}`;
       }
-
-      // 5. Realign remote cursors
       renderRemoteCursors();
     } finally {
       state.isApplyingRemote = false;
