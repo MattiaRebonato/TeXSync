@@ -7,6 +7,8 @@ import WebSocket from 'ws';
 const PORT = 19998;
 const TEST_DIR = path.resolve('tests/tmp_fontsize_server');
 
+const CHROME_DATA = path.resolve('test_temp/chrome_data_font');
+
 async function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -15,6 +17,9 @@ describe('Editor Text Size Setting Tests', () => {
   let serverInstance;
 
   beforeAll(async () => {
+    if (fs.existsSync(CHROME_DATA)) {
+      try { fs.rmSync(CHROME_DATA, { recursive: true, force: true }); } catch {}
+    }
     fs.mkdirSync(TEST_DIR, { recursive: true });
     const { createServer } = await import('../src/server.js');
     const started = createServer({ port: PORT, dataDir: TEST_DIR, projectDir: TEST_DIR });
@@ -28,6 +33,9 @@ describe('Editor Text Size Setting Tests', () => {
     }
     if (fs.existsSync(TEST_DIR)) {
       try { fs.rmSync(TEST_DIR, { recursive: true, force: true }); } catch {}
+    }
+    if (fs.existsSync(CHROME_DATA)) {
+      try { fs.rmSync(CHROME_DATA, { recursive: true, force: true }); } catch {}
     }
   });
 
