@@ -31,12 +31,63 @@ export class LaTeXCompiler {
 
   findRootDocument(projectDir, preferredFile = null) {
     const isInsideAppunti = (rel) => /(?:^|[/\\])appunti(?:[/\\]|$)/i.test(rel);
+    const norm = (p) => (p || '').replace(/\\/g, '/');
 
-    if (preferredFile && !isInsideAppunti(preferredFile) && fs.existsSync(path.join(projectDir, preferredFile))) {
-      return preferredFile;
+    // 1. If preferredFile is provided, check if it directly contains \documentclass
+    if (preferredFile) {
+      const fullPref = path.join(projectDir, preferredFile);
+      if (fs.existsSync(fullPref) && !isInsideAppunti(preferredFile)) {
+        try {
+          const content = fs.readFileSync(fullPref, 'utf8');
+          if (content.includes('\\documentclass')) {
+            return norm(preferredFile);
+          }
+        } catch {}
+      }
+
+      // 2. Search upwards from preferredFile's directory up to projectDir
+      // to find the root document that includes/governs this section or subfolder
+      let curDir = path.dirname(fullPref);
+      while (curDir.length >= projectDir.length) {
+        try {
+          const items = fs.readdirSync(curDir);
+          for (const item of items) {
+            if (item.endsWith('.tex')) {
+              const fullItem = path.join(curDir, item);
+              const rel = norm(path.relative(projectDir, fullItem));
+              if (isInsideAppunti(rel)) continue;
+              const content = fs.readFileSync(fullItem, 'utf8');
+              if (content.includes('\\documentclass')) {
+                return rel;
+              }
+            }
+          }
+        } catch {}
+        if (curDir === projectDir) break;
+        const parentDir = path.dirname(curDir);
+        if (parentDir === curDir) break;
+        curDir = parentDir;
+      }
     }
 
     try {
+      // 3. Check projectDir root directory for main.tex or any root file with \documentclass
+      const rootItems = fs.readdirSync(projectDir, { withFileTypes: true });
+      for (const item of rootItems) {
+        if (item.isFile() && item.name.endsWith('.tex')) {
+          try {
+            const content = fs.readFileSync(path.join(projectDir, item.name), 'utf8');
+            if (content.includes('\\documentclass')) {
+              return item.name;
+            }
+          } catch {}
+        }
+      }
+      if (fs.existsSync(path.join(projectDir, 'main.tex'))) {
+        return 'main.tex';
+      }
+
+      // 4. Walk the project directories for root document
       const walk = (dir) => {
         let results = [];
         const list = fs.readdirSync(dir, { withFileTypes: true });
@@ -46,7 +97,7 @@ export class LaTeXCompiler {
           if (item.isDirectory()) {
             results = results.concat(walk(full));
           } else if (item.name.endsWith('.tex')) {
-            results.push(path.relative(projectDir, full).split(path.sep).join('/'));
+            results.push(norm(path.relative(projectDir, full)));
           }
         }
         return results;
@@ -195,7 +246,7 @@ export class LaTeXCompiler {
 
     // Compilation is considered successful if:
     // 1. Process exited with code 0 (success) AND the PDF exists, OR
-    // 2. Candidate PDF exists and was updated fresh
+    // 2. Candidate PDF exists and was updated fresh during this compile run
     let isReallySuccessful = false;
     if (success && candidatePdfExists) {
       isReallySuccessful = true;
@@ -211,12 +262,12 @@ export class LaTeXCompiler {
         }
         errors = [];
       }
-    } else if (candidatePdfExists) {
-      // PDF is present on disk even if compiler logged warnings or exited non-zero
+    } else if (isPdfFresh) {
+      // PDF was generated or updated fresh in this compile run despite non-zero compiler exit code
       isReallySuccessful = true;
     }
 
-    if (candidatePdfExists) {
+    if (isReallySuccessful && candidatePdfExists) {
       try {
         // Ensure the directory where the source .tex file is located has the PDF
         fs.mkdirSync(path.dirname(expectedPdfInFileDir), { recursive: true });

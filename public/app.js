@@ -1783,6 +1783,57 @@ function isPrincipalDoc(filePath) {
   return false;
 }
 
+// Trova il documento radice che governa il file specificato (anche se è un capitolo/sezione/appunto)
+function findRootForFile(filePath) {
+  if (!filePath || !state.filesMap) return state.mainFile || 'main.tex';
+  const cleanPath = String(filePath).replace(/\\/g, '/').replace(/^\/+/, '');
+
+  // 1. Se il file stesso contiene \documentclass e non è dentro /Appunti, è esso stesso la radice
+  try {
+    const text = state.doc?.getText ? state.doc.getText(`file:${cleanPath}`).toString() : '';
+    if (text.includes('\\documentclass') && !isInsideAppunti(cleanPath)) {
+      return cleanPath;
+    }
+  } catch {}
+
+  // 2. Risali l'albero delle cartelle dal file verso la radice per trovare il documento radice di questa cartella/sezione
+  const parts = cleanPath.split('/');
+  while (parts.length > 1) {
+    parts.pop();
+    const dirPrefix = parts.join('/') + '/';
+    for (const key of state.filesMap.keys()) {
+      const normKey = String(key).replace(/\\/g, '/').replace(/^\/+/, '');
+      if (normKey.startsWith(dirPrefix) && normKey.endsWith('.tex') && !isInsideAppunti(normKey)) {
+        const sub = normKey.slice(dirPrefix.length);
+        if (!sub.includes('/')) {
+          try {
+            const content = state.doc.getText(`file:${normKey}`).toString();
+            if (content.includes('\\documentclass')) {
+              return normKey;
+            }
+          } catch {}
+        }
+      }
+    }
+  }
+
+  // 3. Fallback: cerca un .tex a livello root con \documentclass o main.tex
+  for (const key of state.filesMap.keys()) {
+    const normKey = String(key).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normKey.includes('/') && normKey.endsWith('.tex') && !isInsideAppunti(normKey)) {
+      try {
+        const content = state.doc.getText(`file:${normKey}`).toString();
+        if (content.includes('\\documentclass')) {
+          return normKey;
+        }
+      } catch {}
+    }
+  }
+
+  if (state.filesMap.has('main.tex')) return 'main.tex';
+  return state.mainFile || 'main.tex';
+}
+
 // ================= Main Document & Compiler Settings =================
 function setMainDocument(filePath) {
   if (!filePath) return;
@@ -2431,6 +2482,15 @@ function selectFile(filePath) {
   currentOpenFile.textContent = filePath;
   renderFileTree();
 
+  // Allinea automaticamente il documento principale alla sezione/cartella del file selezionato
+  const autoRoot = findRootForFile(filePath);
+  if (autoRoot && autoRoot !== state.mainFile) {
+    state.mainFile = autoRoot;
+    updateMainDocUI();
+    const targetPdf = autoRoot.replace(/\.tex$/i, '.pdf');
+    checkExistingPdf(targetPdf);
+  }
+
   const imgContainer = document.getElementById('image-preview-container');
   const monacoContainer = document.getElementById('monaco-container');
   const fallbackEditor = document.getElementById('fallback-editor');
@@ -2530,7 +2590,10 @@ async function triggerCompile(showSuccessTab = true) {
   }
   if (termDot) termDot.className = 'terminal-dot yellow';
 
-  const activeMain = state.mainFile || (state.settingsMap && state.settingsMap.get('mainFile')) || (state.currentFile && state.currentFile.endsWith('.tex') ? state.currentFile : 'main.tex');
+  const autoRoot = findRootForFile(state.currentFile);
+  const activeMain = autoRoot || state.mainFile || (state.settingsMap && state.settingsMap.get('mainFile')) || (state.currentFile && state.currentFile.endsWith('.tex') ? state.currentFile : 'main.tex');
+  state.mainFile = activeMain;
+  updateMainDocUI();
   const targetMain = activeMain;
   const targetEngine = state.compilerEngine || (state.settingsMap && state.settingsMap.get('compilerEngine')) || 'latexmk';
 
@@ -3442,6 +3505,11 @@ async function renderPdfDocument(url) {
   emptyPdfState.style.display = 'none';
   btnDownloadPdf.href = url;
 
+  if (pdfFrame) {
+    pdfFrame.classList.add('hidden');
+    pdfFrame.src = 'about:blank';
+  }
+
   if (!window.pdfjsLib) {
     pdfFrame.classList.remove('hidden');
     pdfFrame.src = url;
@@ -3455,8 +3523,21 @@ async function renderPdfDocument(url) {
   const savedPos = getCurrentPdfPosition() || state.lastPdfPosition;
 
   try {
+    // 1. Fetch fresh PDF binary data avoiding any browser HTTP cache
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} al caricamento del PDF`);
+    const arrayBuffer = await res.arrayBuffer();
+
+    // 2. Cleanly destroy previous PDF.js document instance to release worker memory and pending renders
+    if (currentPdfDoc) {
+      try {
+        await currentPdfDoc.destroy();
+      } catch {}
+      currentPdfDoc = null;
+    }
+
     const loadingTask = window.pdfjsLib.getDocument({
-      url: url,
+      data: arrayBuffer,
       cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
       cMapPacked: true
     });
@@ -3985,7 +4066,9 @@ function showForwardHighlight(pageWrapper, x, y) {
 
 // Open PDF in a new browser tab
 function openPdfInNewTab() {
-  const url = currentPdfUrl || `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}`;
+  const currentRoot = findRootForFile(state.currentFile) || state.mainFile;
+  const fileParam = currentRoot ? `&file=${encodeURIComponent(currentRoot.replace(/\.tex$/i, '.pdf'))}` : '';
+  const url = currentPdfUrl || `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}${fileParam}`;
   window.open(url, '_blank');
 }
 
@@ -4012,11 +4095,13 @@ if (pdfContainerElem) {
   });
 }
 
-async function checkExistingPdf() {
+async function checkExistingPdf(preferredPdf = null) {
   try {
-    const res = await fetch(`/api/pdf/${encodeURIComponent(state.roomName)}`, { method: 'HEAD' });
+    const fileParam = preferredPdf ? `?file=${encodeURIComponent(preferredPdf)}` : '';
+    const res = await fetch(`/api/pdf/${encodeURIComponent(state.roomName)}${fileParam}`, { method: 'HEAD', cache: 'no-store' });
     if (res.ok) {
-      const url = `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}`;
+      const sep = fileParam ? '&' : '?';
+      const url = `/api/pdf/${encodeURIComponent(state.roomName)}${fileParam}${sep}t=${Date.now()}`;
       renderPdfDocument(url);
     }
   } catch {
@@ -4207,7 +4292,9 @@ if (pdfContainerElem) {
 }
 
 btnRefreshPdf.addEventListener('click', () => {
-  const url = `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}`;
+  const currentRoot = findRootForFile(state.currentFile) || state.mainFile;
+  const fileParam = currentRoot ? `&file=${encodeURIComponent(currentRoot.replace(/\.tex$/i, '.pdf'))}` : '';
+  const url = `/api/pdf/${encodeURIComponent(state.roomName)}?t=${Date.now()}${fileParam}`;
   renderPdfDocument(url);
 });
 

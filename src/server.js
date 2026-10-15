@@ -181,6 +181,7 @@ export function createServer(options = {}) {
       try {
         const sharedResult = await room.currentCompilePromise;
         const hasPdf = (sharedResult.pdfPath && fs.existsSync(sharedResult.pdfPath)) || sharedResult.success;
+        const pdfFileParam = sharedResult.pdfRelativePath ? `&file=${encodeURIComponent(sharedResult.pdfRelativePath)}` : '';
         return res.json({
           success: sharedResult.success,
           compiledFile: sharedResult.compiledFile,
@@ -189,7 +190,7 @@ export function createServer(options = {}) {
           errors: sharedResult.errors,
           warnings: sharedResult.warnings,
           logs: sharedResult.logs,
-          pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+          pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}${pdfFileParam}` : null
         });
       } catch {}
     }
@@ -237,6 +238,7 @@ export function createServer(options = {}) {
     try {
       const result = await compileTask;
       const hasPdf = (result.pdfPath && fs.existsSync(result.pdfPath)) || result.success;
+      const pdfFileParam = result.pdfRelativePath ? `&file=${encodeURIComponent(result.pdfRelativePath)}` : '';
       res.json({
         success: result.success,
         compiledFile: result.compiledFile,
@@ -245,7 +247,7 @@ export function createServer(options = {}) {
         errors: result.errors,
         warnings: result.warnings,
         logs: result.logs,
-        pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}` : null
+        pdfUrl: hasPdf ? `/api/pdf/${encodeURIComponent(roomName)}?t=${Date.now()}${pdfFileParam}` : null
       });
     } catch (err) {
       res.status(500).json({
@@ -276,25 +278,41 @@ export function createServer(options = {}) {
     const room = getOrCreateRoom(req.params.roomName);
     const compileDir = room.projectDir || path.join(dataDir, `workspace_${room.name}`);
 
-    const targetFile = room.lastCompileResult?.compiledFile || room.mainFile || 'main.tex';
+    const requestedFile = req.query.file ? decodeURIComponent(req.query.file) : null;
+    let targetFile = requestedFile || room.lastCompileResult?.compiledFile || room.mainFile || 'main.tex';
     const pdfBase = path.basename(targetFile).replace(/\.tex$/i, '.pdf');
     const targetDir = path.dirname(targetFile);
 
     // Look in the exact directory where the .tex file is located first
     let targetPdf = null;
-    if (room.lastCompileResult?.pdfPath && fs.existsSync(room.lastCompileResult.pdfPath)) {
-      targetPdf = room.lastCompileResult.pdfPath;
-    } else {
+    if (requestedFile) {
+      const explicitPdf = path.join(compileDir, requestedFile.replace(/\.tex$/i, '.pdf'));
+      const explicitBuildPdf = path.join(compileDir, path.dirname(requestedFile), 'build', pdfBase);
+      if (fs.existsSync(explicitPdf)) {
+        targetPdf = explicitPdf;
+      } else if (fs.existsSync(explicitBuildPdf)) {
+        targetPdf = explicitBuildPdf;
+      }
+    }
+    if (!targetPdf && room.lastCompileResult?.pdfPath && fs.existsSync(room.lastCompileResult.pdfPath)) {
+      if (!requestedFile || path.basename(room.lastCompileResult.pdfPath).toLowerCase() === pdfBase.toLowerCase()) {
+        targetPdf = room.lastCompileResult.pdfPath;
+      }
+    }
+    if (!targetPdf) {
       const fileDirPdf = path.join(compileDir, targetDir, pdfBase);
       const rootPdf = path.join(compileDir, pdfBase);
-      const buildPdf = path.join(compileDir, 'build', pdfBase);
+      const buildPdf = path.join(compileDir, targetDir, 'build', pdfBase);
+      const generalBuildPdf = path.join(compileDir, 'build', pdfBase);
 
       if (fs.existsSync(fileDirPdf)) {
         targetPdf = fileDirPdf;
-      } else if (fs.existsSync(rootPdf)) {
-        targetPdf = rootPdf;
       } else if (fs.existsSync(buildPdf)) {
         targetPdf = buildPdf;
+      } else if (fs.existsSync(rootPdf)) {
+        targetPdf = rootPdf;
+      } else if (fs.existsSync(generalBuildPdf)) {
+        targetPdf = generalBuildPdf;
       } else if (fs.existsSync(path.join(compileDir, 'build'))) {
         try {
           const buildPdfs = fs.readdirSync(path.join(compileDir, 'build')).filter(f => f.endsWith('.pdf'));
