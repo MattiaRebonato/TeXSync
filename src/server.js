@@ -197,6 +197,10 @@ export function createServer(options = {}) {
 
     const compileTask = (async () => {
       // 1. Ensure all latest in-memory files from room.doc are flushed to disk in compileDir
+      if (room.syncEngine && typeof room.syncEngine.flushPendingDiskWrites === 'function') {
+        room.syncEngine.flushPendingDiskWrites();
+      }
+
       const filesMap = room.doc.getMap('files');
       for (const [relPath, meta] of filesMap.entries()) {
         if (!relPath || relPath.endsWith('/.gitkeep')) continue;
@@ -205,23 +209,30 @@ export function createServer(options = {}) {
         if (meta.type === 'text') {
           const yText = room.doc.getText(`file:${relPath}`);
           const textContent = yText.toString();
+          const normContent = (textContent || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
           let needWrite = true;
           if (fs.existsSync(dest)) {
             try {
-              if (fs.readFileSync(dest, 'utf8') === textContent) needWrite = false;
+              const existingNorm = (fs.readFileSync(dest, 'utf8') || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+              if (existingNorm === normContent) needWrite = false;
             } catch {}
           }
           if (needWrite) {
-            const hash = crypto.createHash('sha256').update(textContent).digest('hex');
+            const hash = crypto.createHash('sha256').update(Buffer.from(normContent, 'utf8')).digest('hex');
             if (room.syncEngine) {
               room.syncEngine.suppressedDiskWrites.set(relPath, hash);
               room.syncEngine.knownHashes.set(relPath, hash);
             }
-            fs.writeFileSync(dest, textContent, 'utf8');
+            fs.writeFileSync(dest, normContent, 'utf8');
           }
         } else if (meta.data) {
           const buf = Buffer.from(meta.data, 'base64');
           if (!fs.existsSync(dest)) {
+            if (room.syncEngine) {
+              const hash = crypto.createHash('sha256').update(buf).digest('hex');
+              room.syncEngine.suppressedDiskWrites.set(relPath, hash);
+              room.syncEngine.knownHashes.set(relPath, hash);
+            }
             fs.writeFileSync(dest, buf);
           }
         }
@@ -399,15 +410,16 @@ export function createServer(options = {}) {
 
     room.doc.transact(() => {
       if (isText) {
+        const normContent = (content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
         filesMap.set(cleanPath, {
           path: cleanPath,
           type: 'text',
-          size: (content || '').length,
+          size: Buffer.byteLength(normContent, 'utf8'),
           updated: Date.now()
         });
         const yText = room.doc.getText(`file:${cleanPath}`);
         yText.delete(0, yText.length);
-        yText.insert(0, content || '');
+        yText.insert(0, normContent);
       } else {
         filesMap.set(cleanPath, {
           path: cleanPath,
@@ -426,8 +438,19 @@ export function createServer(options = {}) {
         const targetPath = path.join(tDir, cleanPath);
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
         if (isText) {
-          fs.writeFileSync(targetPath, content || '', 'utf8');
+          const normContent = (content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+          if (room.syncEngine && tDir === room.projectDir) {
+            const hash = crypto.createHash('sha256').update(Buffer.from(normContent, 'utf8')).digest('hex');
+            room.syncEngine.suppressedDiskWrites.set(cleanPath, hash);
+            room.syncEngine.knownHashes.set(cleanPath, hash);
+          }
+          fs.writeFileSync(targetPath, normContent, 'utf8');
         } else if (buffer && buffer.length > 0) {
+          if (room.syncEngine && tDir === room.projectDir) {
+            const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+            room.syncEngine.suppressedDiskWrites.set(cleanPath, hash);
+            room.syncEngine.knownHashes.set(cleanPath, hash);
+          }
           fs.writeFileSync(targetPath, buffer);
         }
       } catch (err) {
@@ -900,15 +923,16 @@ export function createServer(options = {}) {
       room.doc.transact(() => {
         for (const fileItem of snap.files || []) {
           if (fileItem.type === 'text') {
+            const normContent = (fileItem.content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
             filesMap.set(fileItem.path, {
               path: fileItem.path,
               type: 'text',
-              size: (fileItem.content || '').length,
+              size: Buffer.byteLength(normContent, 'utf8'),
               updated: Date.now()
             });
             const yText = room.doc.getText(`file:${fileItem.path}`);
             yText.delete(0, yText.length);
-            yText.insert(0, fileItem.content || '');
+            yText.insert(0, normContent);
           } else {
             filesMap.set(fileItem.path, {
               path: fileItem.path,
@@ -928,9 +952,21 @@ export function createServer(options = {}) {
             const dest = path.join(tDir, fileItem.path);
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             if (fileItem.type === 'text') {
-              fs.writeFileSync(dest, fileItem.content || '', 'utf8');
+              const norm = (fileItem.content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+              if (room.syncEngine && tDir === room.projectDir) {
+                const hash = crypto.createHash('sha256').update(Buffer.from(norm, 'utf8')).digest('hex');
+                room.syncEngine.suppressedDiskWrites.set(fileItem.path, hash);
+                room.syncEngine.knownHashes.set(fileItem.path, hash);
+              }
+              fs.writeFileSync(dest, norm, 'utf8');
             } else if (fileItem.data) {
-              fs.writeFileSync(dest, Buffer.from(fileItem.data, 'base64'));
+              const buf = Buffer.from(fileItem.data, 'base64');
+              if (room.syncEngine && tDir === room.projectDir) {
+                const hash = crypto.createHash('sha256').update(buf).digest('hex');
+                room.syncEngine.suppressedDiskWrites.set(fileItem.path, hash);
+                room.syncEngine.knownHashes.set(fileItem.path, hash);
+              }
+              fs.writeFileSync(dest, buf);
             }
           } catch (writeErr) {
             console.warn(`[Snapshot] Could not write restored file to ${tDir}:`, writeErr.message);

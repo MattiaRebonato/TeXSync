@@ -1147,7 +1147,8 @@ class MonacoBinding {
           } else if (op.insert !== undefined) {
             const pos = this.monacoModel.getPositionAt(index);
             const range = new window.monaco.Selection(pos.lineNumber, pos.column, pos.lineNumber, pos.column);
-            const insert = typeof op.insert === 'string' ? op.insert : '';
+            const rawInsert = typeof op.insert === 'string' ? op.insert : '';
+            const insert = rawInsert.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
             this.monacoModel.applyEdits([{ range, text: insert }]);
             index += insert.length;
           } else if (op.delete !== undefined) {
@@ -1157,6 +1158,14 @@ class MonacoBinding {
             this.monacoModel.applyEdits([{ range, text: '' }]);
           }
         });
+
+        // Self-healing check: if Monaco model ever desyncs from ytext, force alignment
+        const currentVal = this.monacoModel.getValue(window.monaco.editor.EndOfLinePreference.LF);
+        const ytextVal = this.ytext.toString().replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        if (currentVal !== ytextVal) {
+          this.monacoModel.setValue(ytextVal);
+          this.monacoModel.setEOL(window.monaco.editor.EndOfLineSequence.LF);
+        }
 
         this._savedSelections.forEach((rsel, editor) => {
           if (editor.getModel() === this.monacoModel) {
@@ -1181,11 +1190,12 @@ class MonacoBinding {
           const changes = event.changes.slice().sort((a, b) => b.rangeOffset - a.rangeOffset);
           for (let i = 0; i < changes.length; i++) {
             const change = changes[i];
+            const cleanText = (change.text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
             if (change.rangeLength > 0) {
               this.ytext.delete(change.rangeOffset, change.rangeLength);
             }
-            if (change.text && change.text.length > 0) {
-              this.ytext.insert(change.rangeOffset, change.text);
+            if (cleanText.length > 0) {
+              this.ytext.insert(change.rangeOffset, cleanText);
             }
           }
         }, this);
