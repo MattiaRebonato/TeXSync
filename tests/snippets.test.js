@@ -190,4 +190,40 @@ describe('LaTeX Snippet Library Catalog & Utilities', () => {
       expect(snip.insertText).toContain(text);
     }
   });
+
+  it('10. Insert Line Below logic: inserts new line below preserving indentation without breaking current line', () => {
+    function simulateInsertLineBelow(lines, currentLineNum, currentCol) {
+      const lineContent = lines[currentLineNum - 1];
+      const indentMatch = lineContent.match(/^\s*/);
+      const indent = indentMatch ? indentMatch[0] : '';
+      
+      const newLines = [...lines];
+      newLines.splice(currentLineNum, 0, indent);
+      return {
+        lines: newLines,
+        newPos: {
+          lineNumber: currentLineNum + 1,
+          column: indent.length + 1
+        }
+      };
+    }
+
+    const doc = [
+      '\\begin{itemize}',
+      '  \\item Prima riga di testo con cursore nel mezzo',
+      '\\end{itemize}'
+    ];
+
+    // Cursor is in the middle of line 2 (e.g. column 10)
+    const result = simulateInsertLineBelow(doc, 2, 10);
+    expect(result.lines.length).toBe(4);
+    // Line 2 was NOT truncated or split:
+    expect(result.lines[1]).toBe('  \\item Prima riga di testo con cursore nel mezzo');
+    // Line 3 is the new line preserving the 2 spaces indentation:
+    expect(result.lines[2]).toBe('  ');
+    // Cursor is positioned on line 3 at the indentation:
+    expect(result.newPos.lineNumber).toBe(3);
+    expect(result.newPos.column).toBe(3);
+  });
 });
+

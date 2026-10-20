@@ -640,8 +640,53 @@ function initMonaco() {
       }
     });
 
+    // Helper to insert a line below and position cursor there (Ctrl+Shift+Enter)
+    function insertLineBelow() {
+      if (!state.editor) return;
+      const model = state.editor.getModel();
+      if (!model) return;
+      const pos = state.editor.getPosition();
+      if (!pos) return;
+
+      const prevLineCount = model.getLineCount();
+      try {
+        state.editor.trigger('keyboard', 'editor.action.insertLineAfter');
+      } catch {}
+
+      if (model.getLineCount() === prevLineCount) {
+        const lineContent = model.getLineContent(pos.lineNumber);
+        const indentMatch = lineContent.match(/^\s*/);
+        const indent = indentMatch ? indentMatch[0] : '';
+        const endOfLineCol = lineContent.length + 1;
+        const range = new window.monaco.Range(pos.lineNumber, endOfLineCol, pos.lineNumber, endOfLineCol);
+
+        state.editor.executeEdits('insert-line-below', [{
+          range,
+          text: '\n' + indent,
+          forceMoveMarkers: true
+        }]);
+        state.editor.setPosition({
+          lineNumber: pos.lineNumber + 1,
+          column: indent.length + 1
+        });
+        state.editor.revealPositionInCenterIfOutsideViewport({
+          lineNumber: pos.lineNumber + 1,
+          column: indent.length + 1
+        });
+      }
+      state.editor.focus();
+    }
+
     // Custom helper for typing LaTeX formulas: typing '[' after '\' expands to \[ \] instead of \[]
     state.editor.onKeyDown((e) => {
+      // Ctrl+Shift+Enter: Inserisci riga sotto (senza spezzare la riga corrente)
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.keyCode === 3 || e.keyCode === 13 || e.browserEvent?.key === 'Enter')) {
+        e.preventDefault();
+        e.stopPropagation();
+        insertLineBelow();
+        return;
+      }
+
       if (e.browserEvent && e.browserEvent.key === '[') {
         const selection = state.editor.getSelection();
         if (selection && selection.isEmpty()) {
@@ -697,6 +742,22 @@ function initMonaco() {
       }]);
       state.editor.focus();
     }
+
+    // 0. Ctrl+Shift+Enter: Inserisci riga sotto e posiziona cursore lì
+    state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyMod.Shift | window.monaco.KeyCode.Enter, () => {
+      insertLineBelow();
+    });
+
+    state.editor.addAction({
+      id: 'insert-line-below-ctrl-shift-enter',
+      label: 'Inserisci riga sotto',
+      keybindings: [
+        window.monaco.KeyMod.CtrlCmd | window.monaco.KeyMod.Shift | window.monaco.KeyCode.Enter
+      ],
+      run: () => {
+        insertLineBelow();
+      }
+    });
 
     // 1. Ctrl+Enter: Ricompila LaTeX
     state.editor.addCommand(window.monaco.KeyMod.CtrlCmd | window.monaco.KeyCode.Enter, () => {
@@ -1930,25 +1991,31 @@ function populateMainDocSelects() {
 }
 
 async function deleteFile(filePath) {
+  let serverSuccess = false;
   try {
-    await fetch(`/api/file-delete/${encodeURIComponent(state.roomName)}`, {
+    const res = await fetch(`/api/file-delete/${encodeURIComponent(state.roomName)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: filePath })
     });
+    if (res.ok) {
+      serverSuccess = true;
+    }
   } catch (err) {
     console.warn('[Delete file] Server error:', err.message);
   }
 
-  state.doc.transact(() => {
-    state.filesMap.delete(filePath);
-    const folderPrefix = filePath + '/';
-    for (const k of Array.from(state.filesMap.keys())) {
-      if (k.startsWith(folderPrefix)) {
-        state.filesMap.delete(k);
+  if (!serverSuccess) {
+    state.doc.transact(() => {
+      state.filesMap.delete(filePath);
+      const folderPrefix = filePath + '/';
+      for (const k of Array.from(state.filesMap.keys())) {
+        if (k.startsWith(folderPrefix)) {
+          state.filesMap.delete(k);
+        }
       }
-    }
-  }, 'web-ui');
+    }, 'web-ui');
+  }
 
   if (state.currentFile === filePath || state.currentFile.startsWith(filePath + '/')) {
     const remaining = Array.from(state.filesMap.keys()).filter((k) => !k.endsWith('/.gitkeep'));
@@ -1961,63 +2028,69 @@ async function deleteFile(filePath) {
 async function renameFile(oldPath, newPath) {
   if (!oldPath || !newPath || oldPath === newPath) return;
 
+  let serverSuccess = false;
   try {
-    await fetch(`/api/file-rename/${encodeURIComponent(state.roomName)}`, {
+    const res = await fetch(`/api/file-rename/${encodeURIComponent(state.roomName)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ oldPath, newPath })
     });
+    if (res.ok) {
+      serverSuccess = true;
+    }
   } catch (err) {
     console.warn('[Rename file] Server error:', err.message);
   }
 
-  state.doc.transact(() => {
-    if (state.filesMap.has(oldPath)) {
-      const meta = state.filesMap.get(oldPath) || {};
-      if (meta.type === 'text') {
-        const oldYText = state.doc.getText(`file:${oldPath}`);
-        const text = oldYText.toString();
-        const newYText = state.doc.getText(`file:${newPath}`);
-        newYText.delete(0, newYText.length);
-        newYText.insert(0, text);
-        oldYText.delete(0, oldYText.length);
-
-        state.filesMap.set(newPath, {
-          ...meta,
-          path: newPath,
-          size: text.length,
-          updated: Date.now()
-        });
-      } else {
-        state.filesMap.set(newPath, {
-          ...meta,
-          path: newPath,
-          updated: Date.now()
-        });
-      }
-      state.filesMap.delete(oldPath);
-    }
-
-    const folderPrefix = oldPath + '/';
-    for (const k of Array.from(state.filesMap.keys())) {
-      if (k.startsWith(folderPrefix)) {
-        const renamedKey = newPath + '/' + k.slice(folderPrefix.length);
-        const meta = state.filesMap.get(k) || {};
+  if (!serverSuccess) {
+    state.doc.transact(() => {
+      if (state.filesMap.has(oldPath)) {
+        const meta = state.filesMap.get(oldPath) || {};
         if (meta.type === 'text') {
-          const oldYText = state.doc.getText(`file:${k}`);
+          const oldYText = state.doc.getText(`file:${oldPath}`);
           const text = oldYText.toString();
-          const newYText = state.doc.getText(`file:${renamedKey}`);
+          const newYText = state.doc.getText(`file:${newPath}`);
           newYText.delete(0, newYText.length);
           newYText.insert(0, text);
           oldYText.delete(0, oldYText.length);
-          state.filesMap.set(renamedKey, { ...meta, path: renamedKey, size: text.length, updated: Date.now() });
+
+          state.filesMap.set(newPath, {
+            ...meta,
+            path: newPath,
+            size: text.length,
+            updated: Date.now()
+          });
         } else {
-          state.filesMap.set(renamedKey, { ...meta, path: renamedKey, updated: Date.now() });
+          state.filesMap.set(newPath, {
+            ...meta,
+            path: newPath,
+            updated: Date.now()
+          });
         }
-        state.filesMap.delete(k);
+        state.filesMap.delete(oldPath);
       }
-    }
-  }, 'web-ui');
+
+      const folderPrefix = oldPath + '/';
+      for (const k of Array.from(state.filesMap.keys())) {
+        if (k.startsWith(folderPrefix)) {
+          const renamedKey = newPath + '/' + k.slice(folderPrefix.length);
+          const meta = state.filesMap.get(k) || {};
+          if (meta.type === 'text') {
+            const oldYText = state.doc.getText(`file:${k}`);
+            const text = oldYText.toString();
+            const newYText = state.doc.getText(`file:${renamedKey}`);
+            newYText.delete(0, newYText.length);
+            newYText.insert(0, text);
+            oldYText.delete(0, oldYText.length);
+            state.filesMap.set(renamedKey, { ...meta, path: renamedKey, size: text.length, updated: Date.now() });
+          } else {
+            state.filesMap.set(renamedKey, { ...meta, path: renamedKey, updated: Date.now() });
+          }
+          state.filesMap.delete(k);
+        }
+      }
+    }, 'web-ui');
+  }
 
   if (state.currentFile === oldPath) {
     state.currentFile = newPath;

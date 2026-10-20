@@ -12,13 +12,39 @@ import { setupConnection, handleMessage } from './protocol.js';
 
 const dmp = new DiffMatchPatch();
 
-function toPosix(p) {
-  return (p || '').replace(/\\/g, '/');
+export function toPosix(p) {
+  return (p || '')
+    .replace(/\\/g, '/')
+    .replace(/^(\.\/)+/, '')
+    .replace(/^\/+/, '');
 }
 
 export function normalizeNewlines(str) {
   if (typeof str !== 'string') return str;
   return str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+export function computeLineDiffs(dmpInstance, oldText, newText) {
+  if (!oldText.includes('\n') && !newText.includes('\n')) {
+    const diffs = dmpInstance.diff_main(oldText, newText);
+    dmpInstance.diff_cleanupSemantic(diffs);
+    return diffs;
+  }
+
+  const a = dmpInstance.diff_linesToChars_(oldText, newText);
+  const diffs = dmpInstance.diff_main(a.chars1, a.chars2, false);
+  dmpInstance.diff_charsToLines_(diffs, a.lineArray);
+  dmpInstance.diff_cleanupSemanticLossless(diffs);
+
+  for (let i = 0; i < diffs.length - 1; i++) {
+    if (diffs[i][0] === 1 && diffs[i + 1][0] === -1) {
+      const tmp = diffs[i];
+      diffs[i] = diffs[i + 1];
+      diffs[i + 1] = tmp;
+    }
+  }
+
+  return diffs;
 }
 
 function sha256(data) {
@@ -113,9 +139,6 @@ export class SyncEngine {
         isDaemon: true
       }
     });
-
-    // Bind Yjs remote events
-    this.initYjsListeners();
   }
 
   loadCustomIgnores() {
@@ -178,7 +201,10 @@ export class SyncEngine {
     // 2. Reconcile local disk files with Yjs doc (never duplicates!)
     this.reconcileDiskAndDoc();
 
-    // 3. Start Chokidar watcher for local disk changes
+    // 3. Bind Yjs CRDT event listeners (after disk & doc reconciliation)
+    this.initYjsListeners();
+
+    // 4. Start Chokidar watcher for local disk changes
     this.initWatcher();
   }
 
@@ -272,14 +298,26 @@ export class SyncEngine {
       if (this.isIgnored(relPath)) continue;
       const fullPath = path.join(this.projectDir, relPath);
       if (!fs.existsSync(fullPath)) {
-        if (item.type === 'text') {
-          const yText = this.doc.getText(`file:${relPath}`);
-          const content = yText.toString();
-          if (content || relPath.endsWith('/.gitkeep') || relPath.endsWith('.gitkeep')) {
-            this.writeTextToDisk(relPath, content || '');
+        if (this.isSharedDoc) {
+          // When isSharedDoc is true, this.projectDir is the local authority.
+          // If a file existed in Yjs doc (e.g. from previous run) but does not exist on disk,
+          // it was deleted or moved while offline/closed. Delete it from filesMap, NEVER recreate it!
+          this.doc.transact(() => {
+            this.filesMap.delete(relPath);
+            const yt = this.doc.getText(`file:${relPath}`);
+            if (yt.length > 0) yt.delete(0, yt.length);
+          }, 'local-disk');
+          this.knownHashes.delete(relPath);
+        } else {
+          if (item.type === 'text') {
+            const yText = this.doc.getText(`file:${relPath}`);
+            const content = yText.toString();
+            if (content || relPath.endsWith('/.gitkeep') || relPath.endsWith('.gitkeep')) {
+              this.writeTextToDisk(relPath, content || '');
+            }
+          } else if (item.type === 'binary' && item.data) {
+            this.handleRemoteBinaryWrite(relPath, item);
           }
-        } else if (item.type === 'binary' && item.data) {
-          this.handleRemoteBinaryWrite(relPath, item);
         }
       }
     }
@@ -322,6 +360,27 @@ export class SyncEngine {
             const fullKeep = path.join(dirPath, '.gitkeep');
             fs.writeFileSync(fullKeep, '', 'utf8');
             this.handleLocalFileWrite(keepPath, false);
+          } else {
+            // Recursively sync all files in this directory (e.g. folder moved or renamed on disk)
+            const walkDir = (d) => {
+              let entries = [];
+              try {
+                entries = fs.readdirSync(d, { withFileTypes: true });
+              } catch {
+                return;
+              }
+              for (const entry of entries) {
+                const fullEntryPath = path.join(d, entry.name);
+                const relEntry = toPosix(path.relative(this.projectDir, fullEntryPath));
+                if (this.isIgnored(relEntry)) continue;
+                if (entry.isDirectory()) {
+                  walkDir(fullEntryPath);
+                } else if (entry.isFile()) {
+                  this.handleLocalFileWrite(relEntry, true);
+                }
+              }
+            };
+            walkDir(dirPath);
           }
         } catch {}
       })
@@ -336,6 +395,7 @@ export class SyncEngine {
   }
 
   handleLocalFileUnlink(relativePath) {
+    relativePath = toPosix(relativePath);
     if (this.pendingUnlinks.has(relativePath)) {
       clearTimeout(this.pendingUnlinks.get(relativePath));
     }
@@ -350,6 +410,7 @@ export class SyncEngine {
   }
 
   handleLocalFolderDelete(relativeDirPath) {
+    relativeDirPath = toPosix(relativeDirPath);
     const folderPrefix = relativeDirPath.endsWith('/') ? relativeDirPath : relativeDirPath + '/';
     for (const key of Array.from(this.filesMap.keys())) {
       if (key.startsWith(folderPrefix) || key === relativeDirPath) {
@@ -362,6 +423,7 @@ export class SyncEngine {
    * Handle changes originating from local disk -> update Yjs
    */
   handleLocalFileWrite(relativePath, emitLog = true, isRetry = false) {
+    relativePath = toPosix(relativePath);
     const fullPath = path.join(this.projectDir, relativePath);
     if (!fs.existsSync(fullPath)) return;
 
@@ -442,17 +504,7 @@ export class SyncEngine {
         return;
       }
 
-      const diffs = dmp.diff_main(oldText, normalizedText);
-      dmp.diff_cleanupSemantic(diffs);
-
-      // Sanitize: ensure delete precedes insert at same position
-      for (let i = 0; i < diffs.length - 1; i++) {
-        if (diffs[i][0] === 1 && diffs[i + 1][0] === -1) {
-          const tmp = diffs[i];
-          diffs[i] = diffs[i + 1];
-          diffs[i + 1] = tmp;
-        }
-      }
+      const diffs = computeLineDiffs(dmp, oldText, normalizedText);
 
       let index = 0;
       this.doc.transact(() => {
@@ -507,6 +559,7 @@ export class SyncEngine {
   }
 
   handleLocalFileDelete(relativePath) {
+    relativePath = toPosix(relativePath);
     if (this.filesMap.has(relativePath)) {
       this.doc.transact(() => {
         this.filesMap.delete(relativePath);
@@ -520,6 +573,9 @@ export class SyncEngine {
    * Listen to Yjs CRDT changes -> update local disk
    */
   initYjsListeners() {
+    if (this._yjsListenersInitialized) return;
+    this._yjsListenersInitialized = true;
+
     this.filesMap.observe((event) => {
       event.keysChanged.forEach((key) => {
         const item = this.filesMap.get(key);
@@ -544,6 +600,7 @@ export class SyncEngine {
   }
 
   trackYText(relativePath) {
+    relativePath = toPosix(relativePath);
     const isNew = !this.observedTexts.has(relativePath);
     if (isNew) {
       this.observedTexts.add(relativePath);
@@ -565,6 +622,7 @@ export class SyncEngine {
   }
 
   scheduleDiskWrite(relativePath) {
+    relativePath = toPosix(relativePath);
     if (this.pendingDiskWrites.has(relativePath)) {
       clearTimeout(this.pendingDiskWrites.get(relativePath));
     }
@@ -586,6 +644,7 @@ export class SyncEngine {
   }
 
   writeTextToDisk(relativePath, content) {
+    relativePath = toPosix(relativePath);
     const fullPath = path.join(this.projectDir, relativePath);
     const normalizedContent = normalizeNewlines(content);
     const newHash = sha256(Buffer.from(normalizedContent, 'utf8'));
@@ -622,6 +681,7 @@ export class SyncEngine {
   }
 
   handleRemoteBinaryWrite(relativePath, item) {
+    relativePath = toPosix(relativePath);
     if (!item.data) return;
     const fullPath = path.join(this.projectDir, relativePath);
     const buffer = Buffer.from(item.data, 'base64');
@@ -649,6 +709,7 @@ export class SyncEngine {
   }
 
   handleRemoteFileDelete(relativePath) {
+    relativePath = toPosix(relativePath);
     const fullPath = path.join(this.projectDir, relativePath);
     this.observedTexts.delete(relativePath);
     this.knownHashes.delete(relativePath);
@@ -705,6 +766,7 @@ export class SyncEngine {
 
   async stop() {
     this.isStopping = true;
+    this._yjsListenersInitialized = false;
     if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
     for (const timer of this.pendingUnlinks.values()) {
       clearTimeout(timer);

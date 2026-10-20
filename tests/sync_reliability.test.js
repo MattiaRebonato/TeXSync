@@ -255,4 +255,197 @@ describe('Sync Engine Reliability & Windows Line Normalization Tests', () => {
     await engineA.stop();
     await engineB.stop();
   });
+
+  it('4. Reordering / swapping LaTeX blocks (items and equations) preserves line integrity and never splices lines', async () => {
+    const roomName = 'test-room-block-swap';
+    const engineA = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Alice'
+    });
+    const engineB = new SyncEngine({
+      projectDir: TEST_DIR_B,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Bob'
+    });
+
+    await engineA.start();
+    await engineB.start();
+    await wait(600);
+
+    const initialDoc = [
+      '\\documentclass{article}',
+      '\\begin{document}',
+      '\\section{Items List}',
+      '\\begin{itemize}',
+      '  \\item Alpha description with specific parameters and math $x = 1$',
+      '  \\item Beta description with specific parameters and math $y = 2$',
+      '  \\item Gamma description with specific parameters and math $z = 3$',
+      '\\end{itemize}',
+      '\\section{Equations}',
+      '\\begin{equation}',
+      '  E = mc^2',
+      '\\end{equation}',
+      '\\begin{equation}',
+      '  F = ma',
+      '\\end{equation}',
+      '\\end{document}'
+    ].join('\n') + '\n';
+
+    fs.writeFileSync(path.join(TEST_DIR_A, 'blocks.tex'), initialDoc, 'utf8');
+
+    // Wait for B to receive initial doc
+    let bReady = false;
+    for (let i = 0; i < 30; i++) {
+      await wait(150);
+      const bFile = path.join(TEST_DIR_B, 'blocks.tex');
+      if (fs.existsSync(bFile) && normalizeNewlines(fs.readFileSync(bFile, 'utf8')) === normalizeNewlines(initialDoc)) {
+        bReady = true;
+        break;
+      }
+    }
+    expect(bReady).toBe(true);
+
+    // Swap items Gamma to the top and swap equations:
+    const reorderedDoc = [
+      '\\documentclass{article}',
+      '\\begin{document}',
+      '\\section{Items List}',
+      '\\begin{itemize}',
+      '  \\item Gamma description with specific parameters and math $z = 3$',
+      '  \\item Alpha description with specific parameters and math $x = 1$',
+      '  \\item Beta description with specific parameters and math $y = 2$',
+      '\\end{itemize}',
+      '\\section{Equations}',
+      '\\begin{equation}',
+      '  F = ma',
+      '\\end{equation}',
+      '\\begin{equation}',
+      '  E = mc^2',
+      '\\end{equation}',
+      '\\end{document}'
+    ].join('\n') + '\n';
+
+    fs.writeFileSync(path.join(TEST_DIR_A, 'blocks.tex'), reorderedDoc, 'utf8');
+
+    // Peer B should receive the reordered doc EXACTLY matching reorderedDoc with zero mangled lines
+    let bReordered = false;
+    let bContent = '';
+    for (let i = 0; i < 30; i++) {
+      await wait(150);
+      const bFile = path.join(TEST_DIR_B, 'blocks.tex');
+      if (fs.existsSync(bFile)) {
+        bContent = normalizeNewlines(fs.readFileSync(bFile, 'utf8'));
+        if (bContent === normalizeNewlines(reorderedDoc)) {
+          bReordered = true;
+          break;
+        }
+      }
+    }
+
+    expect(bReordered).toBe(true);
+    expect(bContent).toBe(normalizeNewlines(reorderedDoc));
+
+    await engineA.stop();
+    await engineB.stop();
+  });
+
+  it('5. Renaming/moving a directory with child files on disk syncs all child files to remote peer', async () => {
+    const roomName = 'test-room-folder-rename';
+    const engineA = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Alice'
+    });
+    const engineB = new SyncEngine({
+      projectDir: TEST_DIR_B,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Bob'
+    });
+
+    await engineA.start();
+    await engineB.start();
+    await wait(600);
+
+    // Create subfolder with 2 files on Peer A
+    const oldDir = path.join(TEST_DIR_A, 'old_sections');
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, 'intro.tex'), '\\section{Intro}\nHello from intro\n', 'utf8');
+    fs.writeFileSync(path.join(oldDir, 'methods.tex'), '\\section{Methods}\nHello from methods\n', 'utf8');
+
+    // Wait for B to receive files
+    let bHasInitial = false;
+    for (let i = 0; i < 30; i++) {
+      await wait(150);
+      if (
+        fs.existsSync(path.join(TEST_DIR_B, 'old_sections', 'intro.tex')) &&
+        fs.existsSync(path.join(TEST_DIR_B, 'old_sections', 'methods.tex'))
+      ) {
+        bHasInitial = true;
+        break;
+      }
+    }
+    expect(bHasInitial).toBe(true);
+
+    // Now rename directory on disk: old_sections -> new_sections
+    const newDir = path.join(TEST_DIR_A, 'new_sections');
+    fs.renameSync(oldDir, newDir);
+
+    // Peer B should receive new_sections/intro.tex and new_sections/methods.tex
+    let bHasRenamed = false;
+    for (let i = 0; i < 35; i++) {
+      await wait(150);
+      if (
+        fs.existsSync(path.join(TEST_DIR_B, 'new_sections', 'intro.tex')) &&
+        fs.existsSync(path.join(TEST_DIR_B, 'new_sections', 'methods.tex'))
+      ) {
+        bHasRenamed = true;
+        break;
+      }
+    }
+    expect(bHasRenamed).toBe(true);
+
+    await engineA.stop();
+    await engineB.stop();
+  });
+
+  it('6. In isSharedDoc mode, files deleted on disk offline are purged from Yjs doc and NEVER resurrected', async () => {
+    const sharedDoc = new Y.Doc();
+    const filesMap = sharedDoc.getMap('files');
+
+    // Simulate an offline file that previously existed in doc
+    filesMap.set('ghost.tex', {
+      path: 'ghost.tex',
+      type: 'text',
+      size: 50,
+      updated: Date.now()
+    });
+    const yt = sharedDoc.getText('file:ghost.tex');
+    yt.insert(0, 'I am a ghost file that should not resurrect\n');
+
+    // Only create a real file on disk
+    fs.writeFileSync(path.join(TEST_DIR_A, 'real.tex'), 'Real content\n', 'utf8');
+
+    // Start SyncEngine with isSharedDoc: true
+    const engine = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      doc: sharedDoc
+    });
+
+    await engine.start();
+
+    // ghost.tex was NOT on disk, so it MUST NOT be written to disk
+    expect(fs.existsSync(path.join(TEST_DIR_A, 'ghost.tex'))).toBe(false);
+    // AND it must be deleted from filesMap
+    expect(engine.filesMap.has('ghost.tex')).toBe(false);
+    // real.tex MUST be in filesMap
+    expect(engine.filesMap.has('real.tex')).toBe(true);
+
+    await engine.stop();
+  });
 });
+

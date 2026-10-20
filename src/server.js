@@ -471,6 +471,38 @@ export function createServer(options = {}) {
       const cleanPath = path.normalize(rawPath).replace(/^(\.\.[\/\\])+/, '').replace(/^[\\\/]+/, '').replace(/\\/g, '/');
       const filesMap = room.doc.getMap('files');
 
+      // Cancel pending disk writes and clear hashes if syncEngine is active
+      if (room.syncEngine) {
+        if (room.syncEngine.pendingDiskWrites.has(cleanPath)) {
+          clearTimeout(room.syncEngine.pendingDiskWrites.get(cleanPath));
+          room.syncEngine.pendingDiskWrites.delete(cleanPath);
+        }
+        if (room.syncEngine.pendingUnlinks.has(cleanPath)) {
+          clearTimeout(room.syncEngine.pendingUnlinks.get(cleanPath));
+          room.syncEngine.pendingUnlinks.delete(cleanPath);
+        }
+        room.syncEngine.knownHashes.delete(cleanPath);
+
+        const folderPrefix = cleanPath + '/';
+        for (const k of Array.from(room.syncEngine.pendingDiskWrites.keys())) {
+          if (k.startsWith(folderPrefix)) {
+            clearTimeout(room.syncEngine.pendingDiskWrites.get(k));
+            room.syncEngine.pendingDiskWrites.delete(k);
+          }
+        }
+        for (const k of Array.from(room.syncEngine.pendingUnlinks.keys())) {
+          if (k.startsWith(folderPrefix)) {
+            clearTimeout(room.syncEngine.pendingUnlinks.get(k));
+            room.syncEngine.pendingUnlinks.delete(k);
+          }
+        }
+        for (const k of Array.from(room.syncEngine.knownHashes.keys())) {
+          if (k.startsWith(folderPrefix)) {
+            room.syncEngine.knownHashes.delete(k);
+          }
+        }
+      }
+
       // 1. Delete from Yjs doc
       room.doc.transact(() => {
         // Direct file match
@@ -528,69 +560,77 @@ export function createServer(options = {}) {
         return res.json({ success: true, oldPath: cleanOld, newPath: cleanNew });
       }
 
+      if (room.syncEngine && typeof room.syncEngine.flushPendingDiskWrites === 'function') {
+        room.syncEngine.flushPendingDiskWrites();
+      }
+
       const filesMap = room.doc.getMap('files');
+
+      // Collect all affected files
+      const renamedItems = [];
+      if (filesMap.has(cleanOld)) {
+        renamedItems.push({ oldKey: cleanOld, newKey: cleanNew });
+      }
+      const folderPrefix = cleanOld + '/';
+      for (const k of Array.from(filesMap.keys())) {
+        if (k.startsWith(folderPrefix)) {
+          const suffix = k.slice(folderPrefix.length);
+          renamedItems.push({ oldKey: k, newKey: `${cleanNew}/${suffix}` });
+        }
+      }
 
       // 1. Update in Yjs doc
       room.doc.transact(() => {
-        // Direct single file rename
-        if (filesMap.has(cleanOld)) {
-          const oldMeta = filesMap.get(cleanOld) || {};
+        for (const { oldKey, newKey } of renamedItems) {
+          const oldMeta = filesMap.get(oldKey) || {};
           if (oldMeta.type === 'text') {
-            const oldYText = room.doc.getText(`file:${cleanOld}`);
+            const oldYText = room.doc.getText(`file:${oldKey}`);
             const textContent = oldYText.toString();
-            const newYText = room.doc.getText(`file:${cleanNew}`);
+            const newYText = room.doc.getText(`file:${newKey}`);
             newYText.delete(0, newYText.length);
             newYText.insert(0, textContent);
             oldYText.delete(0, oldYText.length);
 
-            filesMap.set(cleanNew, {
+            filesMap.set(newKey, {
               ...oldMeta,
-              path: cleanNew,
-              size: textContent.length,
+              path: newKey,
+              size: Buffer.byteLength(textContent, 'utf8'),
               updated: Date.now()
             });
-          } else {
-            // Binary file
-            filesMap.set(cleanNew, {
-              ...oldMeta,
-              path: cleanNew,
-              updated: Date.now()
-            });
-          }
-          filesMap.delete(cleanOld);
-        }
 
-        // Folder rename: check prefix matches
-        const folderPrefix = cleanOld + '/';
-        for (const k of Array.from(filesMap.keys())) {
-          if (k.startsWith(folderPrefix)) {
-            const suffix = k.slice(folderPrefix.length);
-            const renamedKey = `${cleanNew}/${suffix}`;
-            const meta = filesMap.get(k) || {};
-
-            if (meta.type === 'text') {
-              const oldYText = room.doc.getText(`file:${k}`);
-              const textContent = oldYText.toString();
-              const newYText = room.doc.getText(`file:${renamedKey}`);
-              newYText.delete(0, newYText.length);
-              newYText.insert(0, textContent);
-              oldYText.delete(0, oldYText.length);
-
-              filesMap.set(renamedKey, {
-                ...meta,
-                path: renamedKey,
-                size: textContent.length,
-                updated: Date.now()
-              });
-            } else {
-              filesMap.set(renamedKey, {
-                ...meta,
-                path: renamedKey,
-                updated: Date.now()
-              });
+            if (room.syncEngine) {
+              const norm = (textContent || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+              const hash = crypto.createHash('sha256').update(Buffer.from(norm, 'utf8')).digest('hex');
+              room.syncEngine.suppressedDiskWrites.record(newKey, hash);
+              room.syncEngine.knownHashes.set(newKey, hash);
+              room.syncEngine.knownHashes.delete(oldKey);
+              if (room.syncEngine.pendingDiskWrites.has(oldKey)) {
+                clearTimeout(room.syncEngine.pendingDiskWrites.get(oldKey));
+                room.syncEngine.pendingDiskWrites.delete(oldKey);
+              }
+              if (room.syncEngine.pendingUnlinks.has(oldKey)) {
+                clearTimeout(room.syncEngine.pendingUnlinks.get(oldKey));
+                room.syncEngine.pendingUnlinks.delete(oldKey);
+              }
             }
-            filesMap.delete(k);
+          } else {
+            filesMap.set(newKey, {
+              ...oldMeta,
+              path: newKey,
+              updated: Date.now()
+            });
+
+            if (room.syncEngine) {
+              if (oldMeta.data) {
+                const buf = Buffer.from(oldMeta.data, 'base64');
+                const hash = crypto.createHash('sha256').update(buf).digest('hex');
+                room.syncEngine.suppressedDiskWrites.record(newKey, hash);
+                room.syncEngine.knownHashes.set(newKey, hash);
+              }
+              room.syncEngine.knownHashes.delete(oldKey);
+            }
           }
+          filesMap.delete(oldKey);
         }
       }, 'server-file-rename');
 
@@ -869,17 +909,6 @@ export function createServer(options = {}) {
       const existing = readSnapshots(req.params.roomName);
       existing.unshift(newSnap);
       writeSnapshots(req.params.roomName, existing);
-
-      // Also create git commit checkpoint in background if Git is configured
-      if (room.projectDir) {
-        try {
-          const git = new GitSync(room.projectDir);
-          const isRepo = await git.isGitRepo();
-          if (isRepo) {
-            await git.commitChanges();
-          }
-        } catch {}
-      }
 
       res.json({
         success: true,
