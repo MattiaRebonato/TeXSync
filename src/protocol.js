@@ -38,7 +38,12 @@ export function handleMessage(conn, doc, awareness, message) {
       case MESSAGE_SYNC: {
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
-        syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
+        const syncMsgType = syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
+        if (conn && conn._onSyncStep2 && syncMsgType === syncProtocol.messageYjsSyncStep2) {
+          try {
+            conn._onSyncStep2();
+          } catch {}
+        }
         if (encoding.length(encoder) > 1 && conn.readyState === 1) {
           try {
             conn.send(encoding.toUint8Array(encoder), (err) => {

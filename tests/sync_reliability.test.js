@@ -447,5 +447,209 @@ describe('Sync Engine Reliability & Windows Line Normalization Tests', () => {
 
     await engine.stop();
   });
+
+  it('7. Concurrent edits on different lines: Peer A on disk and Peer B remotely converge without line jumbling or lost data', async () => {
+    const roomName = 'test-room-concurrent-lines';
+    const engineA = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Alice'
+    });
+    const engineB = new SyncEngine({
+      projectDir: TEST_DIR_B,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Bob'
+    });
+
+    await engineA.start();
+    await engineB.start();
+    await wait(600);
+
+    const initial = [
+      '\\documentclass{article}',
+      '\\begin{document}',
+      '\\section{Overview}',
+      'Line 4 original text',
+      'Line 5 original text',
+      'Line 6 original text',
+      'Line 7 original text',
+      '\\end{document}'
+    ].join('\n') + '\n';
+
+    fs.writeFileSync(path.join(TEST_DIR_A, 'concurrent.tex'), initial, 'utf8');
+
+    // Wait for Peer B to receive initial doc
+    let bReady = false;
+    for (let i = 0; i < 30; i++) {
+      await wait(150);
+      const bFile = path.join(TEST_DIR_B, 'concurrent.tex');
+      if (fs.existsSync(bFile) && normalizeNewlines(fs.readFileSync(bFile, 'utf8')) === normalizeNewlines(initial)) {
+        bReady = true;
+        break;
+      }
+    }
+    expect(bReady).toBe(true);
+
+    // Bob modifies Line 7 via Yjs doc directly (simulating Overleaf web editor user)
+    const yTextB = engineB.doc.getText('file:concurrent.tex');
+    const oldBContent = yTextB.toString();
+    const l7Index = oldBContent.indexOf('Line 7 original text');
+    engineB.doc.transact(() => {
+      yTextB.delete(l7Index, 'Line 7 original text'.length);
+      yTextB.insert(l7Index, 'Line 7 MODIFIED BY BOB IN BROWSER');
+    }, 'remote-browser');
+
+    // Simultaneously, Alice in VS Code modifies Line 4 on disk and saves
+    const aliceLines = initial.split('\n');
+    aliceLines[3] = 'Line 4 MODIFIED BY ALICE IN VSCODE';
+    fs.writeFileSync(path.join(TEST_DIR_A, 'concurrent.tex'), aliceLines.join('\n'), 'utf8');
+
+    // Wait for sync convergence across both peers
+    let converged = false;
+    let finalA = '';
+    let finalB = '';
+    for (let i = 0; i < 40; i++) {
+      await wait(150);
+      const fileA = path.join(TEST_DIR_A, 'concurrent.tex');
+      const fileB = path.join(TEST_DIR_B, 'concurrent.tex');
+      if (fs.existsSync(fileA) && fs.existsSync(fileB)) {
+        finalA = normalizeNewlines(fs.readFileSync(fileA, 'utf8'));
+        finalB = normalizeNewlines(fs.readFileSync(fileB, 'utf8'));
+        if (
+          finalA.includes('MODIFIED BY ALICE') &&
+          finalA.includes('MODIFIED BY BOB') &&
+          finalB.includes('MODIFIED BY ALICE') &&
+          finalB.includes('MODIFIED BY BOB')
+        ) {
+          converged = true;
+          break;
+        }
+      }
+    }
+
+    expect(converged).toBe(true);
+    // Neither edit was lost!
+    expect(finalA).toContain('Line 4 MODIFIED BY ALICE IN VSCODE');
+    expect(finalA).toContain('Line 7 MODIFIED BY BOB IN BROWSER');
+    expect(finalB).toContain('Line 4 MODIFIED BY ALICE IN VSCODE');
+    expect(finalB).toContain('Line 7 MODIFIED BY BOB IN BROWSER');
+    // Lines are strictly ordered and preserved, not jumbled!
+    const lines = finalA.trim().split('\n');
+    expect(lines[0]).toBe('\\documentclass{article}');
+    expect(lines[1]).toBe('\\begin{document}');
+    expect(lines[2]).toBe('\\section{Overview}');
+    expect(lines[3]).toBe('Line 4 MODIFIED BY ALICE IN VSCODE');
+    expect(lines[4]).toBe('Line 5 original text');
+    expect(lines[5]).toBe('Line 6 original text');
+    expect(lines[6]).toBe('Line 7 MODIFIED BY BOB IN BROWSER');
+    expect(lines[7]).toBe('\\end{document}');
+
+    await engineA.stop();
+    await engineB.stop();
+  });
+
+  it('8. Concurrent intra-line edits on the same line converge without line duplication', async () => {
+    const roomName = 'test-room-intraline';
+    const engineA = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Alice'
+    });
+    const engineB = new SyncEngine({
+      projectDir: TEST_DIR_B,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Bob'
+    });
+
+    await engineA.start();
+    await engineB.start();
+    await wait(600);
+
+    const initial = '\\section{Theorem}\nThe quick brown fox jumps over the lazy dog.\n\\end{document}\n';
+    fs.writeFileSync(path.join(TEST_DIR_A, 'intraline.tex'), initial, 'utf8');
+
+    let bReady = false;
+    for (let i = 0; i < 30; i++) {
+      await wait(150);
+      const bFile = path.join(TEST_DIR_B, 'intraline.tex');
+      if (fs.existsSync(bFile) && normalizeNewlines(fs.readFileSync(bFile, 'utf8')) === normalizeNewlines(initial)) {
+        bReady = true;
+        break;
+      }
+    }
+    expect(bReady).toBe(true);
+
+    // Bob modifies 'lazy' to 'sleeping' in Yjs
+    const yTextB = engineB.doc.getText('file:intraline.tex');
+    const oldContent = yTextB.toString();
+    const lazyIndex = oldContent.indexOf('lazy');
+    engineB.doc.transact(() => {
+      yTextB.delete(lazyIndex, 'lazy'.length);
+      yTextB.insert(lazyIndex, 'sleeping');
+    }, 'remote-browser');
+
+    // Alice modifies 'The quick' to 'The very quick' on disk in VS Code
+    const aliceModified = initial.replace('The quick', 'The very quick');
+    fs.writeFileSync(path.join(TEST_DIR_A, 'intraline.tex'), aliceModified, 'utf8');
+
+    let converged = false;
+    let finalDoc = '';
+    for (let i = 0; i < 40; i++) {
+      await wait(150);
+      const fileA = path.join(TEST_DIR_A, 'intraline.tex');
+      if (fs.existsSync(fileA)) {
+        finalDoc = normalizeNewlines(fs.readFileSync(fileA, 'utf8'));
+        if (finalDoc.includes('very quick') && finalDoc.includes('sleeping')) {
+          converged = true;
+          break;
+        }
+      }
+    }
+
+    expect(converged).toBe(true);
+    // Crucially: no duplicated line fragments!
+    expect(finalDoc).toContain('The very quick brown fox jumps over the sleeping dog.');
+    const lineCount = finalDoc.trim().split('\n').length;
+    expect(lineCount).toBe(3); // Exactly 3 lines: \section, text line, \end{document}
+
+    await engineA.stop();
+    await engineB.stop();
+  });
+
+  it('9. Local disk changes during remote write arrival are protected from being overwritten', async () => {
+    const roomName = 'test-room-disk-protection';
+    const engine = new SyncEngine({
+      projectDir: TEST_DIR_A,
+      serverUrl: `ws://127.0.0.1:${TEST_PORT}`,
+      roomName,
+      userName: 'Alice'
+    });
+
+    await engine.start();
+    await wait(600);
+
+    const initial = 'Line 1: Base content\nLine 2: Base content\n';
+    fs.writeFileSync(path.join(TEST_DIR_A, 'protect.tex'), initial, 'utf8');
+    await wait(300);
+
+    // Simulate user editing Line 1 on disk in VS Code
+    fs.writeFileSync(path.join(TEST_DIR_A, 'protect.tex'), 'Line 1: USER LOCAL SAVED EDIT\nLine 2: Base content\n', 'utf8');
+
+    // Simulate remote write arriving for Line 2 at the same time:
+    const remoteContent = 'Line 1: Base content\nLine 2: REMOTE INCOMING UPDATE\n';
+    engine.writeTextToDisk('protect.tex', remoteContent);
+
+    // Verify disk content after writeTextToDisk: it must have MERGED both, NOT overwritten local edit!
+    const diskResult = normalizeNewlines(fs.readFileSync(path.join(TEST_DIR_A, 'protect.tex'), 'utf8'));
+    expect(diskResult).toContain('Line 1: USER LOCAL SAVED EDIT');
+    expect(diskResult).toContain('Line 2: REMOTE INCOMING UPDATE');
+
+    await engine.stop();
+  });
 });
+
 

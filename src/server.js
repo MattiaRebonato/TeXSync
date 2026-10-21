@@ -482,6 +482,9 @@ export function createServer(options = {}) {
           room.syncEngine.pendingUnlinks.delete(cleanPath);
         }
         room.syncEngine.knownHashes.delete(cleanPath);
+        if (room.syncEngine.diskSnapshots) {
+          room.syncEngine.diskSnapshots.delete(cleanPath);
+        }
 
         const folderPrefix = cleanPath + '/';
         for (const k of Array.from(room.syncEngine.pendingDiskWrites.keys())) {
@@ -499,6 +502,9 @@ export function createServer(options = {}) {
         for (const k of Array.from(room.syncEngine.knownHashes.keys())) {
           if (k.startsWith(folderPrefix)) {
             room.syncEngine.knownHashes.delete(k);
+            if (room.syncEngine.diskSnapshots) {
+              room.syncEngine.diskSnapshots.delete(k);
+            }
           }
         }
       }
@@ -604,6 +610,10 @@ export function createServer(options = {}) {
               room.syncEngine.suppressedDiskWrites.record(newKey, hash);
               room.syncEngine.knownHashes.set(newKey, hash);
               room.syncEngine.knownHashes.delete(oldKey);
+              if (room.syncEngine.diskSnapshots) {
+                room.syncEngine.diskSnapshots.set(newKey, norm);
+                room.syncEngine.diskSnapshots.delete(oldKey);
+              }
               if (room.syncEngine.pendingDiskWrites.has(oldKey)) {
                 clearTimeout(room.syncEngine.pendingDiskWrites.get(oldKey));
                 room.syncEngine.pendingDiskWrites.delete(oldKey);
@@ -859,8 +869,9 @@ export function createServer(options = {}) {
                 if (isBin) {
                   filesMap.set(rel, { path: rel, type: 'binary', size: fs.statSync(path.join(dir, item.name)).size, updated: Date.now() });
                 } else {
-                  const txt = fs.readFileSync(path.join(dir, item.name), 'utf8');
-                  filesMap.set(rel, { path: rel, type: 'text', size: txt.length, updated: Date.now() });
+                  const rawTxt = fs.readFileSync(path.join(dir, item.name), 'utf8');
+                  const txt = (rawTxt || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+                  filesMap.set(rel, { path: rel, type: 'text', size: Buffer.byteLength(txt, 'utf8'), updated: Date.now() });
                   const yt = room.doc.getText(`file:${rel}`);
                   yt.delete(0, yt.length);
                   yt.insert(0, txt);
@@ -984,8 +995,14 @@ export function createServer(options = {}) {
               const norm = (fileItem.content || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
               if (room.syncEngine && tDir === room.projectDir) {
                 const hash = crypto.createHash('sha256').update(Buffer.from(norm, 'utf8')).digest('hex');
-                room.syncEngine.suppressedDiskWrites.set(fileItem.path, hash);
+                room.syncEngine.suppressedDiskWrites.record(fileItem.path, hash);
                 room.syncEngine.knownHashes.set(fileItem.path, hash);
+                // Update diskSnapshots so that subsequent 3-way merges use the
+                // restored content as base — without this, the first post-restore
+                // edit would compute diffs against the stale pre-restore snapshot.
+                if (room.syncEngine.diskSnapshots) {
+                  room.syncEngine.diskSnapshots.set(fileItem.path, norm);
+                }
               }
               fs.writeFileSync(dest, norm, 'utf8');
             } else if (fileItem.data) {

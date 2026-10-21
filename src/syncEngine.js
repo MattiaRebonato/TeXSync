@@ -24,7 +24,13 @@ export function normalizeNewlines(str) {
   return str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
-export function computeLineDiffs(dmpInstance, oldText, newText) {
+/**
+ * Computes smart line/character diffs:
+ * - Block-level changes (reordering, equations, lists) are diffed as whole lines.
+ * - Single-line edits (fixing typos, adding inline words) are decomposed to character diffs
+ *   so concurrent edits on the same line converge cleanly without line splicing or duplication.
+ */
+export function computeSmartDiffs(dmpInstance, oldText, newText) {
   if (!oldText.includes('\n') && !newText.includes('\n')) {
     const diffs = dmpInstance.diff_main(oldText, newText);
     dmpInstance.diff_cleanupSemantic(diffs);
@@ -32,26 +38,81 @@ export function computeLineDiffs(dmpInstance, oldText, newText) {
   }
 
   const a = dmpInstance.diff_linesToChars_(oldText, newText);
-  const diffs = dmpInstance.diff_main(a.chars1, a.chars2, false);
-  dmpInstance.diff_charsToLines_(diffs, a.lineArray);
-  dmpInstance.diff_cleanupSemanticLossless(diffs);
+  const lineDiffs = dmpInstance.diff_main(a.chars1, a.chars2, false);
+  dmpInstance.diff_charsToLines_(lineDiffs, a.lineArray);
+  dmpInstance.diff_cleanupSemanticLossless(lineDiffs);
 
-  for (let i = 0; i < diffs.length - 1; i++) {
-    if (diffs[i][0] === 1 && diffs[i + 1][0] === -1) {
-      const tmp = diffs[i];
-      diffs[i] = diffs[i + 1];
-      diffs[i + 1] = tmp;
+  // Normalize diff ordering so DELETE always precedes adjacent INSERT.
+  // A single-pass swap is insufficient for sequences like [INS, INS, DEL, DEL];
+  // run a full bubble-sort pass so all pairs are correctly ordered.
+  let swapped = true;
+  while (swapped) {
+    swapped = false;
+    for (let i = 0; i < lineDiffs.length - 1; i++) {
+      if (lineDiffs[i][0] === 1 && lineDiffs[i + 1][0] === -1) {
+        const tmp = lineDiffs[i];
+        lineDiffs[i] = lineDiffs[i + 1];
+        lineDiffs[i + 1] = tmp;
+        swapped = true;
+      }
     }
   }
 
-  return diffs;
+  const refined = [];
+  for (let i = 0; i < lineDiffs.length; i++) {
+    const curr = lineDiffs[i];
+    const next = lineDiffs[i + 1];
+
+    if (curr && next && curr[0] === -1 && next[0] === 1) {
+      const oldLine = curr[1];
+      const newLine = next[1];
+      const oldNewlineCount = (oldLine.match(/\n/g) || []).length;
+      const newNewlineCount = (newLine.match(/\n/g) || []).length;
+
+      if (
+        (oldNewlineCount === 1 && newNewlineCount === 1 && oldLine.endsWith('\n') && newLine.endsWith('\n')) ||
+        (oldNewlineCount === 0 && newNewlineCount === 0)
+      ) {
+        const charDiffs = dmpInstance.diff_main(oldLine, newLine);
+        dmpInstance.diff_cleanupSemantic(charDiffs);
+        const lev = dmpInstance.diff_levenshtein(charDiffs);
+        const maxLen = Math.max(oldLine.length, newLine.length);
+        if (maxLen > 0 && 1 - lev / maxLen >= 0.4) {
+          refined.push(...charDiffs);
+          i++; // skip next
+          continue;
+        }
+      }
+    }
+    refined.push(curr);
+  }
+
+  return refined;
 }
+
+export const computeLineDiffs = computeSmartDiffs;
 
 function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+/**
+ * Time-bounded suppression map that suppresses local echo events
+ * caused by the daemon's own disk writes for a grace window (default 2500ms).
+ *
+ * IMPORTANT: Every recorded suppression is automatically expired after `ttlMs`
+ * milliseconds. Without TTL, a failed disk write (I/O error, BOM mismatch, etc.)
+ * leaves the file permanently immune to sync — the most common cause of
+ * "random sync blocks" in production.
+ */
 export class SuppressionMap extends Map {
+  constructor(ttlMs = 2500) {
+    super();
+    this._ttlMs = ttlMs;
+    /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+    this._timers = new Map();
+  }
+
   record(relativePath, hash) {
     let set = this.get(relativePath);
     if (!set || !(set instanceof Set)) {
@@ -59,6 +120,19 @@ export class SuppressionMap extends Map {
       super.set(relativePath, set);
     }
     set.add(hash);
+
+    // Auto-expire after TTL so a failed write never blocks sync permanently.
+    const timerKey = `${relativePath}\x00${hash}`;
+    if (this._timers.has(timerKey)) clearTimeout(this._timers.get(timerKey));
+    const timer = setTimeout(() => {
+      this._timers.delete(timerKey);
+      const s = this.get(relativePath);
+      if (s instanceof Set) {
+        s.delete(hash);
+        if (s.size === 0) this.delete(relativePath);
+      }
+    }, this._ttlMs);
+    this._timers.set(timerKey, timer);
   }
 
   set(relativePath, hash) {
@@ -75,9 +149,13 @@ export class SuppressionMap extends Map {
     if (val instanceof Set) {
       if (val.has(hash)) {
         val.delete(hash);
-        if (val.size === 0) {
-          this.delete(relativePath);
+        // Cancel the pending TTL timer since we consumed the entry early.
+        const timerKey = `${relativePath}\x00${hash}`;
+        if (this._timers.has(timerKey)) {
+          clearTimeout(this._timers.get(timerKey));
+          this._timers.delete(timerKey);
         }
+        if (val.size === 0) this.delete(relativePath);
         return true;
       }
       return false;
@@ -87,6 +165,12 @@ export class SuppressionMap extends Map {
       return true;
     }
     return false;
+  }
+
+  clear() {
+    for (const timer of this._timers.values()) clearTimeout(timer);
+    this._timers.clear();
+    super.clear();
   }
 }
 
@@ -112,9 +196,10 @@ export class SyncEngine {
     this.filesMap = this.doc.getMap('files');
     this.awareness = options.awareness || new Awareness(this.doc);
 
-    // Track hash and suppression to prevent echo loops
+    // Track hash, disk base snapshots, and suppression to prevent echo loops and data loss
     this.knownHashes = new Map(); // relativePath -> hash
-    this.suppressedDiskWrites = new SuppressionMap(); // relativePath -> Set<hash>
+    this.diskSnapshots = new Map(); // relativePath -> normalized base string on disk
+    this.suppressedDiskWrites = new SuppressionMap(); // relativePath -> Map<hash, expiresAt>
     this.observedTexts = new Set(); // set of tracked relativePaths
     this.pendingDiskWrites = new Map(); // relativePath -> timeout
     this.pendingUnlinks = new Map(); // relativePath -> timeout
@@ -193,7 +278,7 @@ export class SyncEngine {
     console.log(`[SyncEngine] Starting synchronization in: ${this.projectDir}`);
 
     // 1. If connected to a remote WebSocket server and not sharing local memory doc,
-    // connect first so we have the remote state before touching disk/doc!
+    // connect first and wait for the remote document state to arrive!
     if (this.serverUrl && !this.isSharedDoc) {
       await this.connectWebSocketAsync();
     }
@@ -215,17 +300,25 @@ export class SyncEngine {
       const finish = () => {
         if (!done) {
           done = true;
-          setTimeout(resolve, 200);
+          resolve();
         }
       };
 
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        finish();
-      } else if (this.ws) {
-        this.ws.once('open', finish);
-        setTimeout(finish, 2500);
+      const fallbackTimer = setTimeout(finish, 3500);
+
+      if (this.ws) {
+        // Install _onSyncStep2 SYNCHRONOUSLY right after the socket object
+        // is created — before any 'open' / 'message' events can fire.
+        // This closes the race window where SyncStep2 could arrive (on localhost
+        // with ~0ms latency) before a deferred checkWs() listener ran.
+        this.ws._onSyncStep2 = () => {
+          clearTimeout(fallbackTimer);
+          // Brief tick to ensure all Yjs transactions settle.
+          setTimeout(finish, 50);
+        };
       } else {
-        resolve();
+        // connectWebSocket failed to create the socket; fall back immediately.
+        finish();
       }
     });
   }
@@ -276,7 +369,10 @@ export class SyncEngine {
               if (item.updated > stat.mtimeMs) {
                 if (item.type === 'text') {
                   const yText = this.doc.getText(`file:${relPath}`);
-                  this.writeTextToDisk(relPath, yText.toString());
+                  const remoteContent = normalizeNewlines(yText.toString());
+                  this.writeTextToDisk(relPath, remoteContent);
+                  this.diskSnapshots.set(relPath, remoteContent);
+                  this.knownHashes.set(relPath, sha256(Buffer.from(remoteContent, 'utf8')));
                 } else if (item.type === 'binary' && item.data) {
                   this.handleRemoteBinaryWrite(relPath, item);
                 }
@@ -308,12 +404,15 @@ export class SyncEngine {
             if (yt.length > 0) yt.delete(0, yt.length);
           }, 'local-disk');
           this.knownHashes.delete(relPath);
+          this.diskSnapshots.delete(relPath);
         } else {
           if (item.type === 'text') {
             const yText = this.doc.getText(`file:${relPath}`);
-            const content = yText.toString();
+            const content = normalizeNewlines(yText.toString());
             if (content || relPath.endsWith('/.gitkeep') || relPath.endsWith('.gitkeep')) {
               this.writeTextToDisk(relPath, content || '');
+              this.diskSnapshots.set(relPath, content || '');
+              this.knownHashes.set(relPath, sha256(Buffer.from(content || '', 'utf8')));
             }
           } else if (item.type === 'binary' && item.data) {
             this.handleRemoteBinaryWrite(relPath, item);
@@ -420,6 +519,29 @@ export class SyncEngine {
   }
 
   /**
+   * Apply fine-grained diffs to a Y.Text instance in a bounds-safe manner.
+   */
+  applyDiffsToYText(yText, diffs) {
+    let index = 0;
+    this.doc.transact(() => {
+      for (const [op, str] of diffs) {
+        if (op === 0) {
+          index += str.length;
+        } else if (op === -1) {
+          if (index < yText.length) {
+            const delLen = Math.min(str.length, yText.length - index);
+            yText.delete(index, delLen);
+          }
+        } else if (op === 1) {
+          const safeIndex = Math.min(index, yText.length);
+          yText.insert(safeIndex, str);
+          index += str.length;
+        }
+      }
+    }, 'local-disk');
+  }
+
+  /**
    * Handle changes originating from local disk -> update Yjs
    */
   handleLocalFileWrite(relativePath, emitLog = true, isRetry = false) {
@@ -433,6 +555,7 @@ export class SyncEngine {
     }
 
     if (this.isWritingDisk.has(relativePath)) {
+      setTimeout(() => this.handleLocalFileWrite(relativePath, emitLog), 50);
       return;
     }
 
@@ -478,18 +601,23 @@ export class SyncEngine {
 
     if (isText) {
       const yText = this.doc.getText(`file:${relativePath}`);
-      const oldText = normalizeNewlines(yText.toString());
+      const remoteText = normalizeNewlines(yText.toString());
+      let baseText = this.diskSnapshots.get(relativePath);
 
       // Safety check for atomic save / truncation race condition:
-      if (normalizedText.length === 0 && oldText && oldText.length > 50 && !isRetry) {
+      if (normalizedText.length === 0 && (baseText || remoteText) && (baseText || remoteText).length > 50 && !isRetry) {
         setTimeout(() => this.handleLocalFileWrite(relativePath, emitLog, true), 60);
         return;
       }
 
-      this.knownHashes.set(relativePath, currentHash);
+      if (baseText === undefined) {
+        baseText = remoteText;
+      }
 
-      // CRITICAL: If text is already identical, never touch yText to avoid CRDT duplicates!
-      if (oldText === normalizedText) {
+      // If text on disk matches base AND remote matches base, nothing to update
+      if (normalizedText === baseText && remoteText === baseText) {
+        this.knownHashes.set(relativePath, currentHash);
+        this.diskSnapshots.set(relativePath, normalizedText);
         if (!this.filesMap.has(relativePath)) {
           this.doc.transact(() => {
             this.filesMap.set(relativePath, {
@@ -504,35 +632,75 @@ export class SyncEngine {
         return;
       }
 
-      const diffs = computeLineDiffs(dmp, oldText, normalizedText);
+      let targetYText = normalizedText;
+      let targetDiskText = normalizedText;
 
-      let index = 0;
-      this.doc.transact(() => {
-        for (const [op, str] of diffs) {
-          if (op === 0) {
-            index += str.length;
-          } else if (op === -1) {
-            yText.delete(index, str.length);
-          } else if (op === 1) {
-            yText.insert(index, str);
-            index += str.length;
+      // 3-WAY MERGE: If remote has moved ahead of our base while we were editing on disk,
+      // merge the local changes with remote changes so NEITHER collaborator's edits are lost!
+      if (remoteText !== baseText) {
+        console.log(`[SyncEngine] 3-way merge detected for concurrent edits on: ${relativePath}`);
+        try {
+          const patches = dmp.patch_make(baseText, normalizedText);
+          const [mergedText, results] = dmp.patch_apply(patches, remoteText);
+          const failedCount = results.filter(r => !r).length;
+          if (failedCount > 0) {
+            // Some patches could not be applied cleanly (severe conflict).
+            // Fall back to local version to avoid silently discarding local work.
+            console.warn(
+              `[SyncEngine] 3-way merge: ${failedCount}/${results.length} patches failed for ` +
+              `${relativePath}. Local version takes priority to prevent data loss.`
+            );
+            targetYText = normalizedText;
+            targetDiskText = normalizedText;
+          } else {
+            targetYText = mergedText;
+            targetDiskText = mergedText;
           }
+        } catch (err) {
+          console.warn(`[SyncEngine] 3-way merge error on ${relativePath}:`, err.message);
+          targetYText = normalizedText;
+          targetDiskText = normalizedText;
         }
+      }
 
-        // Guaranteed convergence: verify that yText matches normalizedText
-        if (normalizeNewlines(yText.toString()) !== normalizedText) {
-          yText.delete(0, yText.length);
-          yText.insert(0, normalizedText);
-        }
+      const diffs = computeSmartDiffs(dmp, remoteText, targetYText);
+      this.applyDiffsToYText(yText, diffs);
 
+      // Verify convergence gently without destructive document wipe
+      const afterApply = normalizeNewlines(yText.toString());
+      if (afterApply !== targetYText) {
+        const catchupDiffs = dmp.diff_main(afterApply, targetYText);
+        dmp.diff_cleanupSemantic(catchupDiffs);
+        this.applyDiffsToYText(yText, catchupDiffs);
+      }
+
+      const finalHash = sha256(Buffer.from(targetYText, 'utf8'));
+      this.knownHashes.set(relativePath, finalHash);
+      this.diskSnapshots.set(relativePath, targetDiskText);
+
+      this.doc.transact(() => {
         this.filesMap.set(relativePath, {
           path: relativePath,
           type: 'text',
-          size: Buffer.byteLength(normalizedText, 'utf8'),
+          size: Buffer.byteLength(targetYText, 'utf8'),
           updated: Date.now(),
-          hash: currentHash
+          hash: finalHash
         });
       }, 'local-disk');
+
+      // If 3-way merge incorporated remote changes not yet on disk, write them to disk safely
+      if (targetDiskText !== normalizedText) {
+        try {
+          this.isWritingDisk.add(relativePath);
+          this.suppressedDiskWrites.record(relativePath, finalHash);
+          fs.writeFileSync(fullPath, targetDiskText, 'utf8');
+          console.log(`[SyncEngine] [Merge -> Disk] Updated with remote additions: ${relativePath}`);
+        } catch (err) {
+          console.error(`[SyncEngine] Error updating disk after merge (${relativePath}):`, err.message);
+        } finally {
+          this.isWritingDisk.delete(relativePath);
+        }
+      }
 
       if (emitLog) {
         console.log(`[SyncEngine] [Local -> Remote] Updated: ${relativePath}`);
@@ -565,6 +733,11 @@ export class SyncEngine {
         this.filesMap.delete(relativePath);
       }, 'local-disk');
       this.knownHashes.delete(relativePath);
+      this.diskSnapshots.delete(relativePath);
+      // Clear observedTexts so that if the file is later recreated, trackYText()
+      // correctly installs a fresh yText observer. Without this, the recreated
+      // file would never receive remote edits on disk.
+      this.observedTexts.delete(relativePath);
       console.log(`[SyncEngine] [Local -> Remote] Deleted: ${relativePath}`);
     }
   }
@@ -649,29 +822,69 @@ export class SyncEngine {
     const normalizedContent = normalizeNewlines(content);
     const newHash = sha256(Buffer.from(normalizedContent, 'utf8'));
 
-    if (fs.existsSync(fullPath)) {
-      try {
-        const existing = fs.readFileSync(fullPath, 'utf8');
-        if (normalizeNewlines(existing) === normalizedContent) {
-          this.knownHashes.set(relativePath, newHash);
-          return;
-        }
-      } catch {
-        // Continue and try to write
-      }
-    }
-
+    // Acquire the write-lock BEFORE reading disk.
+    // Without this, there is a race window between the disk-read and disk-write
+    // where Chokidar can fire, handleLocalFileWrite() runs, its hash ends up in
+    // suppressedDiskWrites, and the user's edit is silently lost when the remote
+    // write clobbers it a few milliseconds later.
+    this.isWritingDisk.add(relativePath);
     try {
-      this.isWritingDisk.add(relativePath);
+      let diskContent = null;
+      if (fs.existsSync(fullPath)) {
+        try {
+          diskContent = normalizeNewlines(fs.readFileSync(fullPath, 'utf8'));
+        } catch {
+          diskContent = null;
+        }
+      }
+
+      if (diskContent !== null && diskContent === normalizedContent) {
+        this.knownHashes.set(relativePath, newHash);
+        this.diskSnapshots.set(relativePath, normalizedContent);
+        return;
+      }
+
+      let targetDiskText = normalizedContent;
+      const baseText = this.diskSnapshots.get(relativePath);
+
+      // CRITICAL PROTECTION: If disk has unsynced local changes, merge them instead of overwriting!
+      if (diskContent !== null && baseText !== undefined && diskContent !== baseText) {
+        console.log(`[SyncEngine] Disk has unsynced local changes during remote write: ${relativePath}`);
+        try {
+          const patches = dmp.patch_make(baseText, diskContent);
+          const [mergedText, results] = dmp.patch_apply(patches, normalizedContent);
+          const failedCount = results.filter(r => !r).length;
+          if (failedCount > 0) {
+            console.warn(
+              `[SyncEngine] writeTextToDisk: ${failedCount}/${results.length} merge patches failed ` +
+              `for ${relativePath}. Remote text used as base; local-only changes may be lost.`
+            );
+          }
+          targetDiskText = mergedText;
+
+          // Propagate merged local additions back to Yjs
+          const yText = this.doc.getText(`file:${relativePath}`);
+          const currentY = normalizeNewlines(yText.toString());
+          if (currentY !== mergedText) {
+            const diffs = computeSmartDiffs(dmp, currentY, mergedText);
+            this.applyDiffsToYText(yText, diffs);
+          }
+        } catch (err) {
+          console.warn(`[SyncEngine] Error merging local disk changes with remote write:`, err.message);
+        }
+      }
+
+      const finalHash = sha256(Buffer.from(targetDiskText, 'utf8'));
       const dir = path.dirname(fullPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      this.suppressedDiskWrites.record(relativePath, newHash);
-      this.knownHashes.set(relativePath, newHash);
+      this.suppressedDiskWrites.record(relativePath, finalHash);
+      this.knownHashes.set(relativePath, finalHash);
+      this.diskSnapshots.set(relativePath, targetDiskText);
 
-      fs.writeFileSync(fullPath, normalizedContent, 'utf8');
+      fs.writeFileSync(fullPath, targetDiskText, 'utf8');
       console.log(`[SyncEngine] [Remote -> Disk] Updated: ${relativePath}`);
     } catch (err) {
       console.error(`[SyncEngine] Error writing to disk (${relativePath}):`, err.message);
@@ -713,6 +926,7 @@ export class SyncEngine {
     const fullPath = path.join(this.projectDir, relativePath);
     this.observedTexts.delete(relativePath);
     this.knownHashes.delete(relativePath);
+    this.diskSnapshots.delete(relativePath);
 
     if (fs.existsSync(fullPath)) {
       try {
@@ -786,6 +1000,9 @@ export class SyncEngine {
       this.ws.terminate();
       this.ws = null;
     }
+    this.diskSnapshots.clear();
+    this.knownHashes.clear();
+    this.suppressedDiskWrites.clear();
     console.log('[SyncEngine] Synchronizer stopped cleanly.');
   }
 }
